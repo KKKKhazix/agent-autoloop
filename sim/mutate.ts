@@ -77,7 +77,9 @@ export function mutate() {
       cwd: folder,
       env,
       encoding: "utf8",
-      timeout: 30000,
+      // One run takes about 4 s here and 20–30 s on the windows-latest runner, where 30 s cut a valid run off with
+      // ETIMEDOUT. The job's own timeout still bounds a mutation that really hangs.
+      timeout: 120_000,
     });
   try {
     // All of it: a test that reads a folder left out here fails the baseline here and nowhere else (#119, then #128).
