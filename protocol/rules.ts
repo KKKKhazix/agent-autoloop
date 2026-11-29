@@ -2,7 +2,8 @@
 // rules between them and, only to be shown, the scheduled tasks that run elsewhere. A mistake is caught here with a
 // message saying where: at start it stops the hub, later it leaves the old rules running and the owner is told.
 import { nextRun, parseCron } from "../kernel/cron.ts";
-import { SCHEDULE, type Rule, type Rules } from "../kernel/rules.ts";
+import { SCHEDULE, type Rule, type Rules, type Tier } from "../kernel/rules.ts";
+import { IRREVERSIBLE_ACTIONS, isIrreversibleAction, TIERS } from "./tier.ts";
 
 export class RulesError extends Error {
   readonly issues: string[];
@@ -32,6 +33,8 @@ const isId: Check = (value) => typeof value === "string" && ID.test(value);
 const isCount: Check = (value) => Number.isInteger(value) && (value as number) > 0;
 const isTypes: Check = (value) => isSomeWords(value) && (value as string[]).every((type) => TYPE_PATTERN.test(type));
 const isCron: Check = (value) => typeof value === "string" && parseCron(value) !== null;
+const isActions: Check = (value) => isSomeWords(value) && (value as string[]).every(isIrreversibleAction);
+const ACTIONS = `要是动作的列表，只能用 ${IRREVERSIBLE_ACTIONS.join("、")}`;
 // One word, as a client may name a session after the first word of its first message. It leads the prompt, which goes to
 // the Agent's command line as an argument: started with a subject from outside it could be read as an option or command.
 const isTitle: Check = (value) =>
@@ -92,6 +95,9 @@ function checkRule(issues: string[], rules: Rules, rule: Rule, names: Set<string
     ["tell", (value) => TELLS.includes(value as string), `只能是 ${TELLS.join("、")}`, true],
     ["emits", isObject, "要是一个对象", true],
     ["channels", isSomeWords, "要是通道编号的列表", true],
+    ["tier", (value) => TIERS.includes(value as Tier), `只能是 ${TIERS.join("、")}`, true],
+    ["actions", isActions, ACTIONS, true],
+    ["reversible", isActions, ACTIONS, true],
   ]);
   if (isObject(when) && "source" in when) {
     checkFields(issues, `${where}的 when `, when, [
@@ -118,6 +124,12 @@ function checkRule(issues: string[], rules: Rules, rule: Rule, names: Set<string
   }
   for (const channel of isSomeWords(rule.channels) ? (rule.channels as string[]) : []) {
     if (!Object.hasOwn(rules.channels, channel)) issues.push(`${where}的 channels 不是已登记的通道：${channel}`);
+  }
+  // An excuse naming an action the rule doesn't take is a rule that thinks it is safe where it isn't: said out loud.
+  const excused: string[] = Array.isArray(rule.reversible) ? rule.reversible : [];
+  const taking: string[] = Array.isArray(rule.actions) ? rule.actions : [];
+  for (const action of excused) {
+    if (!taking.includes(action)) issues.push(`${where}的 reversible 里的 ${action} 不在 actions 里`);
   }
   rule.group ??= rule.name;
   rule.tell ??= "needed";

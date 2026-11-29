@@ -1,6 +1,8 @@
 // What the kernel reads in rules: their shape and which events a rule takes. The rules file is checked before it gets
 // here, in protocol/rules.ts.
 export type Access = "read" | "edit" | "full";
+/** Whether what a card lets an agent do can be undone. An irreversible one is approved in the hub's own terminal only. */
+export type Tier = "irreversible" | "reversible";
 export type Source = { name: string; adapter?: string };
 type AgentOptions = {
   model?: string;
@@ -28,9 +30,20 @@ type RuleOptions = RuleWords & {
 };
 /** Without channels a rule's cards reach the default ones, or every channel if there are none; with them, only those. */
 type Reach = { channels?: string[] };
+/** What a rule says about how reversible its work is; anything it doesn't say is derived from the agent's access. */
+type RuleTier = {
+  /** The harshest there is: neither full access nor an excuse changes it. */
+  tier?: Tier;
+  /** What this rule's work does, from the packaged list in protocol/tier.ts: one irreversible action makes its cards
+   * terminal-only. */
+  actions?: string[];
+  /** Actions from `actions` the rule excuses: they alone no longer make its cards terminal-only. */
+  reversible?: string[];
+};
 /** Without parallel a rule's group runs one at a time; with it, each subject is its own thread, that many at once. */
 export type Rule = RuleOptions &
-  Reach & { name: string; when: When; to: string; cwd: string; group: string; tell: Tell };
+  Reach &
+  RuleTier & { name: string; when: When; to: string; cwd: string; group: string; tell: Tell };
 /** A scheduled task that runs elsewhere (say, in the Claude app): the hub neither starts nor records it. With a cwd it can
  * also ask, and your answer goes on there like a round of a rule. */
 export type Elsewhere = RuleWords & {

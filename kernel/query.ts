@@ -1,7 +1,7 @@
 // Reading the view: what the decisions and the doors ask of it, and the shapes they hand out.
 import { credential, type Environment } from "./credentials.ts";
 import { rows, type Fact, type Row, type View } from "./evolve.ts";
-import { ruleOf, type Rule, type Rules } from "./rules.ts";
+import { ruleOf, type Rule, type Rules, type Tier } from "./rules.ts";
 import type { Job } from "../protocol/job.ts";
 
 export function configuration(view: View, version?: number): Rules {
@@ -121,9 +121,20 @@ export function openInScope(view: View, run: Row) {
 }
 
 export function cardView(card: Row, env: Environment, ref: string | null = null, links = false) {
-  const { id, version, kind, state, title, text, recommend, choice, answer, by, result } = card;
-  const options: string[] = kind === "ask" ? JSON.parse(card.options) : state === "open" ? ["已处理"] : [];
-  const link = links ? `${env.publicUrl.replace(/\/$/, "")}/c/${credential(env, "card", id, card.created_at)}` : null;
+  const { id, version, kind, state, title, recommend, choice, answer, by, result } = card;
+  // What can't be undone gets no link, and the words say where to go instead. A channel is handed it without its options
+  // (kernel/decide.ts, nextCard); here they stay, because the owner's own view and the terminal that approves it need them.
+  const tier: Tier = card.tier === "irreversible" ? "irreversible" : "reversible";
+  const open = state === "open";
+  const options: string[] = kind === "ask" ? JSON.parse(card.options) : open ? ["已处理"] : [];
+  const hint =
+    `这是不可逆操作，请到运行中台的终端里批准（这里的按钮和链接都用不了）：` +
+    `agent-autoloop answer ${id} --confirm ${id}`;
+  const text = tier === "irreversible" ? [card.text, hint].filter(Boolean).join("\n\n") : card.text;
+  const link =
+    links && tier === "reversible"
+      ? `${env.publicUrl.replace(/\/$/, "")}/c/${credential(env, "card", id, card.created_at)}`
+      : null;
   const when = { createdAt: card.created_at, decidedAt: card.decided_at, closedAt: card.closed_at };
   return {
     id,
@@ -138,9 +149,11 @@ export function cardView(card: Row, env: Environment, ref: string | null = null,
     choice,
     answer,
     by,
+    via: card.via ?? null,
     result,
     link,
     rule: card.rule,
+    tier,
     ...when,
   };
 }

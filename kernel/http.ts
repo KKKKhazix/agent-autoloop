@@ -26,6 +26,9 @@ export type Services = {
 };
 
 const MAX_BODY = 1024 * 1024;
+/** Set by the shell on a request that came over this machine's loopback interface; whatever a client sent is dropped. */
+export const LOCAL_HEADER = "x-agent-autoloop-local";
+const fromThisMachine = (call: Call) => call.request.headers.get(LOCAL_HEADER) === "1";
 const MAX_WAIT_SECONDS = 50;
 const LINK_LIFETIME = 7 * 86400_000;
 const CARD_LINK = /^\/c\/([A-Za-z0-9_-]{1,64})$/;
@@ -108,13 +111,20 @@ async function cardAtLink(call: Call, linkToken: string) {
   const card = call.services.card(linkToken);
   const linksInUse = Object.values(rules.channels).some((channel) => channel.links);
   if (!card || !linksInUse) throw new NotFound("没有这张卡片");
+  // A link opens a form anyone holding it can submit, so it can't approve what can't be undone: a link made before the
+  // rule grew that tier stops working too.
+  if (card.tier === "irreversible") {
+    throw new AuthError(
+      `#${card.id} 是不可逆操作，只能在运行中台的终端批准：agent-autoloop answer ${card.id} --confirm ${card.id}`,
+    );
+  }
   if (call.now - Date.parse(card.created_at) > LINK_LIFETIME) {
     throw new AuthError("这个链接过期了。在装它的电脑上运行 agent-autoloop status，还没答的卡片都在那里，可以接着回答");
   }
   if (request.method === "GET") return new Response(cardPage(cardView(card, environment)), { headers: PAGE_HEADERS });
   const form = new URLSearchParams(await readText(request));
   const choice = form.has("choice") && { choice: Number(form.get("choice")) };
-  act(call, "answer", card.id, { ...choice, text: form.get("text") ?? undefined, by: "链接" });
+  act(call, "answer", card.id, { ...choice, text: form.get("text") ?? undefined, by: "链接", via: "link" });
   return new Response(null, { status: 303, headers: { location: call.url.pathname, ...NO_STORE } });
 }
 
@@ -202,8 +212,14 @@ async function cardAction(call: Call, id: number, action: string) {
     return json({ changed: act(call, "resolve", id, reason.trim(), "本人") });
   }
   if (action === "answer") {
-    const who = channel ? { by: given?.by, ref: given?.ref, channel } : { by: "本人" };
-    return json(act(call, "answer", id, { choice: given?.choice, text: given?.text, ...who }));
+    // Where an answer came from is the shell's to say, never the caller's: a channel's key is a channel, a request over
+    // this machine's loopback interface is the owner's terminal, anything else is the hub's address. The only thing a
+    // body may say is that it is a tool call, and that can only make an approval harder, so it can't be forged into one.
+    const via = channel ? "channel" : given?.via === "mcp" ? "mcp" : fromThisMachine(call) ? "tty" : "http";
+    const who = channel
+      ? { by: given?.by, ref: given?.ref, channel, confirm: given?.confirm }
+      : { by: "本人", confirm: given?.confirm };
+    return json(act(call, "answer", id, { choice: given?.choice, text: given?.text, ...who, via }));
   }
   if (!Number.isInteger(given?.version)) throw new InputError("要说明是哪个版本");
   const ref = typeof given.ref === "string" ? given.ref : null;

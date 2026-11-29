@@ -8,6 +8,16 @@ export class HubError extends Error {
   }
 }
 
+/** What an answer carries: the choice or words, who said it, and which door it came in by. */
+export type AnswerBody = {
+  choice?: number;
+  text?: string;
+  by?: string;
+  ref?: string;
+  via?: string;
+  confirm?: number;
+};
+
 export function hubClient(url: string, key: string) {
   const base = url.replace(/\/$/, "");
   async function call(
@@ -44,8 +54,7 @@ export function hubClient(url: string, key: string) {
       call("POST", `/v1/cards/${card}/delivered`, { body: { version, ref } }),
     failed: (card: number, version: number, error: string) =>
       call("POST", `/v1/cards/${card}/failed`, { body: { version, error } }),
-    answer: (card: number, body: { choice?: number; text?: string; by?: string; ref?: string }) =>
-      call("POST", `/v1/cards/${card}/answer`, { body }),
+    answer: (card: number, body: AnswerBody) => call("POST", `/v1/cards/${card}/answer`, { body }),
     // Sources, the owner and tasks elsewhere.
     event: (body: unknown) => call("POST", "/v1/events", { body }),
     tell: (body: unknown) => call("POST", "/v1/tell", { body }),

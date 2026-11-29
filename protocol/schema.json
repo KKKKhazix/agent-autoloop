@@ -86,6 +86,9 @@
         "key": {
           "type": "string",
           "maxLength": 100
+        },
+        "tier": {
+          "enum": ["irreversible", "reversible"]
         }
       },
       "required": ["title", "text", "options"],
@@ -166,6 +169,9 @@
         },
         "fyi": {
           "type": "boolean"
+        },
+        "tier": {
+          "enum": ["irreversible", "reversible"]
         }
       },
       "required": ["title", "text"],
@@ -638,6 +644,9 @@
         },
         "lane": {
           "type": "string"
+        },
+        "tier": {
+          "enum": ["irreversible", "reversible"]
         }
       },
       "required": [
@@ -674,6 +683,21 @@
           "properties": {
             "kind": {
               "const": "notice"
+            }
+          }
+        },
+        {
+          "required": ["tier"],
+          "properties": {
+            "kind": {
+              "const": "ask"
+            },
+            "tier": {
+              "const": "irreversible"
+            },
+            "options": {
+              "type": "array",
+              "maxItems": 0
             }
           }
         }

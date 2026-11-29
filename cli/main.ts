@@ -44,8 +44,8 @@ const HELP = `Agent 自动化中台
                                      --json 输出 /v1/state 的原始结构，给脚本用
   agent-autoloop runs [规则] [--before <第几轮>] [--json]
                                     列出做完的轮次，可以只看一条规则、往前翻；细节再用 why
-  agent-autoloop answer <卡片> [序号] [--text 别的想法]
-                                    回答一张卡片；通知不用写序号
+  agent-autoloop answer <卡片> [序号] [--text 别的想法] [--confirm 卡片]
+                                    回答一张卡片；通知不用写序号；不可逆的操作只能在终端批准
   agent-autoloop resolve <卡片> <结果>   这件事不用决定了，写一句结果
   agent-autoloop doctor                  查哪里没配好
   agent-autoloop check [文件]            检查规则文件，不碰中台；不写文件就查 rules.json
@@ -124,7 +124,13 @@ const RESTORE_USAGE = `用法：agent-autoloop restore <目录> [--yes]
 /** What each command reads besides its own words, and how to use it. */
 const TAKES: Record<string, { flags: string[]; usage: string }> = {
   add: { flags: [], usage: "用法：agent-autoloop add <git 地址>" },
-  answer: { flags: ["text"], usage: "用法：agent-autoloop answer <卡片> [序号] [--text 别的想法]" },
+  answer: {
+    flags: ["text", "confirm"],
+    usage: `用法：agent-autoloop answer <卡片> [序号] [--text 别的想法] [--confirm 卡片]
+
+不可逆的操作只能在运行中台的终端里批准：会要你再输一次卡片编号，没有给序号就在终端里问选哪个。
+--confirm 只在终端里有效；标准输入不是终端（脚本、管道、Agent）时这条命令直接报错。`,
+  },
   ask: {
     flags: ["task"],
     usage: `用法：agent-autoloop ask --task <定时任务名>，问题从标准输入读：
@@ -453,6 +459,15 @@ async function chooseAt(terminal: ReturnType<typeof createInterface>, card: Card
   }
 }
 
+/** Which of an open card's options to approve, by the number the card shows: what the terminal cannot guess for you. */
+async function chooseAtTerminal(count: number) {
+  for (;;) {
+    const picked = Number((await askAtTerminal("选几？")).trim());
+    if (Number.isInteger(picked) && picked >= 1 && picked <= count) return picked - 1;
+    console.log(`输入 1 到 ${count}。`);
+  }
+}
+
 async function tryIt() {
   const config = readConfig();
   if (!config.source) return fail("这台电脑上没有来源的密钥。");
@@ -539,19 +554,48 @@ async function wakeups(args: string[]) {
 async function answer(args: string[]) {
   const { named, rest } = flags(args);
   const card = Number(rest[0]);
-  if (!Number.isInteger(card) || card < 1) return fail(TAKES.answer.usage);
+  const confirmed = named.confirm === undefined ? undefined : Number(named.confirm);
+  if (!Number.isInteger(card) || card < 1 || named.confirm === true) return fail(TAKES.answer.usage);
+  if (confirmed !== undefined && (!Number.isInteger(confirmed) || confirmed < 1)) return fail(TAKES.answer.usage);
   const words = text(named.text);
-  const done = await ownerClient().answer(card, {
-    ...(rest[1] !== undefined && { choice: Number(rest[1]) - 1 }),
-    ...(words && { text: words }),
-  });
-  console.log(
-    !done.changed
-      ? "这张卡片已经处理过了，这次没有改动。"
-      : done.state === "closed"
-        ? "结案了。"
-        : "收到，Agent 接着干。",
-  );
+  const picked = rest[1] === undefined ? undefined : Number(rest[1]) - 1;
+  const owner = ownerClient();
+  const send = (given: { choice?: number; text?: string; confirm?: number }) => owner.answer(card, given);
+  const report = (done: { changed: boolean; state: string }) =>
+    console.log(
+      !done.changed
+        ? "这张卡片已经处理过了，这次没有改动。"
+        : done.state === "closed"
+          ? "结案了。"
+          : "收到，Agent 接着干。",
+    );
+  const shown = await owner
+    .state()
+    .then((state) => state.cards.find((open: Card) => open.id === card))
+    .catch(() => undefined);
+  if (shown?.tier !== "irreversible") {
+    return report(await send({ ...(picked !== undefined && { choice: picked }), ...(words && { text: words }) }));
+  }
+  // What can't be undone is approved by a person at this terminal. A pipe, a script or an agent's tool call can't be one,
+  // and the hub refuses those doors as well: this command never approves more than it can show somebody.
+  if (!process.stdin.isTTY) {
+    return fail(
+      `#${card} 是不可逆操作，只能在运行中台的终端里批准：到那台电脑的终端里运行 ` +
+        `agent-autoloop answer ${card} --confirm ${card}`,
+    );
+  }
+  if (confirmed !== undefined && confirmed !== card) return fail(`--confirm ${confirmed} 不是这张卡片，没有批准。`);
+  let given: { choice?: number; text?: string } =
+    words !== undefined ? { text: words } : picked !== undefined ? { choice: picked } : {};
+  if (shown.kind === "ask" && given.choice === undefined && given.text === undefined) {
+    showCard(shown);
+    given = { choice: await chooseAtTerminal(shown.options.length) };
+  }
+  if (confirmed === undefined) {
+    const typed = (await askAtTerminal(`\n这是不可逆操作。再输一次卡片编号 #${card} 确认：`)).trim();
+    if (typed !== String(card)) return fail("编号不对，没有批准。");
+  }
+  report(await send({ ...given, confirm: card }));
 }
 
 async function resolve(args: string[]) {

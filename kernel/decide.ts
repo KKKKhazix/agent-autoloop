@@ -34,6 +34,7 @@ import {
   type Rejected,
   type Result,
 } from "../protocol/validate.ts";
+import { harshest, tierOf } from "../protocol/tier.ts";
 
 export type Input = { type: string; args: any[] };
 
@@ -44,6 +45,8 @@ const RESEND_WINDOW = 57 * MINUTE;
 const LIMIT_LONGEST = 8 * 24 * 60 * MINUTE;
 /** How long a chain of events causing events can get before it stops being dispatched. */
 const MAX_HOPS = 8;
+/** Where an answer came from. Only a terminal may approve what can't be undone, with the card's number typed again. */
+const ANSWER_VIAS = ["tty", "link", "channel", "http", "mcp"];
 /** Failures in a row after which a run stops being retried: each try spends the owner's real tokens. */
 const MAX_ATTEMPTS = 10;
 const NOT_TRYING = { tries: 0, first_try_at: null, not_before: null };
@@ -59,7 +62,8 @@ const DEFAULTS: Partial<Record<Table, Row>> = {
   },
   cards: {
     ...CARD_BASICS,
-    ...nulls("choice", "answer", "by", "result", "rule"),
+    tier: "reversible",
+    ...nulls("choice", "answer", "by", "result", "rule", "via"),
     lane: "",
     ...nulls("grp", "source", "agent", "session", "run_id", "answer_event"),
     version: 1,
@@ -274,13 +278,17 @@ function heldRun(draft: Draft, id: number, token: string, states: string[]) {
 function cardFromReceipt(draft: Draft, run: Row, kind: string, card: Row) {
   const name = card.key ?? digest(`${card.title}\n${card.text}`).slice(0, 32);
   const session = draft.view.get("runs", run.id)!.session;
+  const rule = ruleNamed(draft, run.rule);
   const fyi = kind === "notice" && card.fyi === true;
-  const quiet = kind === "notice" && ruleNamed(draft, run.rule)?.tell === "never";
+  const quiet = kind === "notice" && rule?.tell === "never";
   const origin = { source: sourceOf(draft.view, run.id), agent: run.agent, session, run: run.id };
   const key = `thread:${run.rule}:${run.lane}:${name}`;
   // Closed as it's made, nothing open stops it coming again: a run trying again says it once.
   if (fyi && rows(draft.view, "cards", { key, run_id: run.id }, 1).length) return;
-  createCard(draft, { ...card, hops: hopsOf(draft, run), key, kind, fyi, quiet, ...threadOf(run), ...origin });
+  // Only a question is something the owner approves: a notice just says something, so it stays answerable anywhere and a
+  // full-access run can still tell the owner what it did without that turning into a terminal-only card.
+  const tier = kind === "ask" ? harshest(tierOf(rule), card.tier) : "reversible";
+  createCard(draft, { ...card, tier, hops: hopsOf(draft, run), key, kind, fyi, quiet, ...threadOf(run), ...origin });
 }
 
 /** Notices what has gone quiet: a worker that stopped coming, a run its worker stopped mentioning. */
@@ -593,6 +601,13 @@ function answer(draft: Draft, id: number, given: Row) {
     if (!delivery?.ref || delivery.ref !== given.ref) throw new AuthError("不是发出去的那条消息");
   }
   if (card.state !== "open") return { changed: false, state: card.state };
+  const via = given.via ?? "http";
+  if (!ANSWER_VIAS.includes(via)) throw new InputError(`via 只能是 ${ANSWER_VIAS.join("、")}`);
+  // What can't be undone is approved at the hub's terminal, with its number typed again: never through a link, a
+  // channel's buttons, the hub's address or an agent's tool call. Old cards carry no tier and are answered as before.
+  if (card.tier === "irreversible" && (via !== "tty" || given.confirm !== card.id)) {
+    throw new AuthError(`#${id} 是不可逆操作，只能在运行中台的终端批准：agent-autoloop answer ${id} --confirm ${id}`);
+  }
   if (given.by !== undefined && (typeof given.by !== "string" || [...given.by].length > ANSWER_BY)) {
     throw new InputError(`回答人最多 ${ANSWER_BY} 字`);
   }
@@ -605,6 +620,7 @@ function answer(draft: Draft, id: number, given: Row) {
   if (text !== null && [...text].length > ANSWER_TEXT) throw new InputError(`${words}最多 ${ANSWER_TEXT} 字`);
   if (card.kind === "notice") {
     closeCard(draft, card, "已处理", given.by ?? null, text);
+    put(draft, "cards", id, { via });
     return { changed: true, state: "closed" };
   }
   const optionCount = JSON.parse(card.options).length;
@@ -614,7 +630,8 @@ function answer(draft: Draft, id: number, given: Row) {
   const { lane: subject, title: summary, hops = 0 } = card;
   const event = { id: `card:${id}`, type: "card.answered", subject, summary, hops };
   const eventId = recordEvent(draft, card.source ?? SCHEDULE, event, rule ? [rule.name] : []);
-  const decision = { choice: given.choice ?? null, answer: text, by: given.by ?? null, decided_at: draft.at };
+  // How it was approved is kept with it: the tier says what it was, and via where the answer came from.
+  const decision = { choice: given.choice ?? null, answer: text, by: given.by ?? null, via, decided_at: draft.at };
   put(draft, "cards", id, { state: "decided", ...decision, answer_event: eventId, version: card.version + 1 });
   if (rule) enqueue(draft, rule, eventId, card.lane, card.agent === rule.to ? card.session : null);
   return { changed: true, state: "decided" };
@@ -638,11 +655,11 @@ function nextCard(draft: Draft, channel: string) {
     }
     const attempt = { tries: delivery.tries + 1, first_try_at: firstTry ?? draft.at, not_before: iso(now + MINUTE) };
     put(draft, "deliveries", key, { card_id: card.id, channel, ...attempt });
-    // The lane lets a channel send the card back to where its matter came from; the card page doesn't get it.
-    return {
-      ...cardView(card, draft.env, delivery.ref, draft.rules.channels[channel]?.links === true),
-      lane: card.lane,
-    };
+    // The lane lets a channel send the card back to where its matter came from; the card page doesn't get it. What can't
+    // be undone goes without its options, so a channel has no button to answer it with; the owner's own view keeps them,
+    // and so does the terminal that has to pick one.
+    const shown = cardView(card, draft.env, delivery.ref, draft.rules.channels[channel]?.links === true);
+    return { ...shown, options: shown.tier === "irreversible" ? [] : shown.options, lane: card.lane };
   }
   return null;
 }
@@ -845,7 +862,8 @@ const HANDLERS: Record<string, (draft: Draft, ...args: any[]) => unknown> = {
     const matter = key ?? digest(`${question.title}\n${question.text}`).slice(0, 32);
     const thread = { rule: name, lane: "", grp: name, source: task.source, agent: task.to };
     // A key of its own: told once for good, a notice under the same key would never get through after a question.
-    return createCard(draft, { ...question, key: `elsewhere-ask:${name}:${matter}`, kind: "ask", ...thread });
+    const tier = harshest(tierOf(ruleOf(draft.rules, name)), question.tier);
+    return createCard(draft, { ...question, tier, key: `elsewhere-ask:${name}:${matter}`, kind: "ask", ...thread });
   },
   tell(draft, key, title, text) {
     const told = createCard(draft, { key, title, text, kind: "notice", fyi: true, once: true });

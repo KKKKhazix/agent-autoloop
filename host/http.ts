@@ -1,7 +1,11 @@
 // Node's HTTP server and nothing more: each request becomes a web Request for the kernel, each answer goes back out.
 import { createServer } from "node:http";
 import { Readable } from "node:stream";
+import { LOCAL_HEADER } from "../kernel/http.ts";
 import { makeHandler } from "./server.ts";
+
+/** A connection from this machine: the owner's own terminal, as opposed to anything that came in over the network. */
+const loopback = (address: string | undefined) => address !== undefined && /^(127\.|::1$|::ffff:127\.)/.test(address);
 
 export function serve(port: number, host = "127.0.0.1", { commit = "dev" }: { commit?: string } = {}) {
   const runtime = makeHandler(commit);
@@ -13,7 +17,11 @@ export function serve(port: number, host = "127.0.0.1", { commit = "dev" }: { co
         body: Readable.toWeb(req) as ReadableStream,
         duplex: "half",
       };
-      const headers = req.headers as HeadersInit;
+      // The shell alone may say a request came from this machine: whatever the caller sent under that name is dropped
+      // first. It is what separates the owner's terminal from the same hub's address reached over the network.
+      const headers = new Headers(req.headers as HeadersInit);
+      headers.delete(LOCAL_HEADER);
+      if (loopback(req.socket.remoteAddress)) headers.set(LOCAL_HEADER, "1");
       const request = new Request(`http://${req.headers.host}${req.url}`, {
         method: req.method,
         headers,

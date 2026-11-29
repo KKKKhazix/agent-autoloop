@@ -15,6 +15,7 @@
       "to": "agent",
       "cwd": "~/code/shop",
       "skill": "ops-alerts",
+      "actions": ["stop-service"],
       "parallel": 3,
       "emits": { "source": "shop-fix", "types": ["restart"] }
     },
@@ -23,6 +24,7 @@
       "when": { "source": "shop-fix", "types": ["restart"] },
       "to": "restart",
       "cwd": "~/code/shop",
+      "actions": ["stop-service"],
       "tell": "always"
     }
   ]

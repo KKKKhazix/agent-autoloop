@@ -80,7 +80,8 @@ function callTool(hub: Hub, name: Tool["name"], args: any) {
       return hub.why(args.run);
     case "answer": {
       const { card, ...answer } = args;
-      return hub.answer(card, answer);
+      // The hub takes only a terminal's word for what can't be undone: a tool call never is one.
+      return hub.answer(card, { ...answer, via: "mcp" });
     }
     case "resolve":
       return hub.resolve(args.card, args.reason);

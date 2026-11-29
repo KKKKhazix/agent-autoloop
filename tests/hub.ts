@@ -5,6 +5,7 @@ import { beforeCleanup } from "./helpers.ts";
 import { evolve, keyOf, rows, type Row, type Table } from "../kernel/evolve.ts";
 import * as query from "../kernel/query.ts";
 import type { Job } from "../protocol/job.ts";
+import type { AnswerBody } from "../protocol/client.ts";
 import type { Rejected } from "../protocol/validate.ts";
 
 export * from "../host/runtime.ts";
@@ -36,7 +37,8 @@ type CardAck = { card: number; duplicate: boolean };
 export const tell = (key: string, title: string, text: string, now = Date.now()): CardAck =>
   execute("tell", [key, title, text], now);
 export const ask = (task: string, question: object, now = Date.now()): CardAck => execute("ask", [task, question], now);
-type Answer = { choice?: number; text?: string; by?: string; channel?: string; ref?: string };
+/** The protocol's answer, plus the channel a channel's own answer came through: the door adds it, not the caller. */
+type Answer = AnswerBody & { channel?: string };
 export const answer = (id: number, given: Answer, now = Date.now()): { changed: boolean; state: string } =>
   execute("answer", [id, given], now);
 export const resolve = (id: number, reason: string, by: string, now = Date.now()): boolean =>

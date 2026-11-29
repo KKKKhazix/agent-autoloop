@@ -80,6 +80,9 @@
       "parallel": 3, // 写了就按对象分事项：同一对象一次一轮，这一组最多 3 轮，还受接单程序的 worker.capacity 限制（默认 2）
       "resume": true, // 同一事项的新事件接着上一轮的会话，默认每次开新会话
       "tell": "needed", // always 每轮做成都发（没事可做、没跑成不发）/ needed 只在有卡片时（默认）/ never 只压住回执里的通知，提问和中台自己的告警照发
+      "tier": "reversible", // 可选：这条规则能做的事收不回来时写 irreversible，它的卡片只能在终端批准；不写就看下面的 actions 和回执
+      "actions": ["delete", "publish"], // 可选：这条规则会做的动作，只能写内置清单里的 delete、drop、stop-service、force-push、publish
+      "reversible": ["delete"], // 可选：actions 里仍然可以在任何地方回答的动作，只对清单命中的动作有效
       "emits": { "source": "shop", "types": ["pr.*"] }, // 回执里能发什么事件，不写就不能发
       "channels": ["feishu"], // 这条规则的卡片和通知只发到这几个通道，不写就照 defaultChannels
     },
@@ -226,7 +229,7 @@ POST /v1/runs/12/result    Authorization: Bearer <token>   Result
   "summary": "一句话", "error": "没跑成的原因", "limitedUntil": "2026-11-06T13:50:00+08:00", "session": "…",
   "usage": { "input": 0, "output": 0, "cached": 0, "cost": 0 },
   // 下面就是回执，一个事务里一次生效
-  "ask":     [{ "title", "text", "options": ["…", "…"], "recommend": 0, "about": "留给接着干的自己", "key": "这件事的固定名字" }],
+  "ask":     [{ "title", "text", "options": ["…", "…"], "recommend": 0, "about": "留给接着干的自己", "key": "这件事的固定名字", "tier": "irreversible" }], // tier 可选：只能把自己的档位往上调
   "notice":  [{ "title", "text", "key", "fyi": true }],
   "resolve": [{ "card": 3, "reason": "在哪核实了已解决" }],
   "later":   [{ "key": "…", "at": "2026-11-05T09:00:00+08:00", "about": "到时候查什么" }, { "key": "…", "cancel": true }],
@@ -297,7 +300,8 @@ GET /v1/cards/next?wait=50    Authorization: Bearer <通道的密钥>
 // Card：这张卡片现在的样子。内容创建后不变，只有状态会变
 { "id": 56, "version": 2, "ref": null, "kind": "ask", "state": "open",
   "title": "…", "text": "…", "options": ["…", "…"], "recommend": 0,
-  "choice": null, "answer": null, "by": null, "result": null, "link": null, "rule": "…", "lane": "#12" }
+  "choice": null, "answer": null, "by": null, "result": null, "link": null, "rule": "…", "lane": "#12",
+  "tier": "reversible", "via": null }
 ```
 
 - `rule` 是创建这张卡片的规则或别处定时任务的名字，可能没有（比如中台自己的告警，标题就写着从哪来）。卡片从很多地方来，自带的飞书、桌面、Webhook 通道、卡片网页和 `agent-autoloop status` 都写明“来源：<rule>”，标题就是这个名字时不重复；自己写的通道也照这样。
@@ -376,6 +380,40 @@ POST /v1/rules/巡检/run        { "subject": "#12", "reason": "看一眼" }    
 首页还会返回尚未到期的 `timers`，每项包含 `rule`、`lane`、`key`、`about` 和 `at`；翻历史页时该字段为空。本人客户端可据此区分正常等待复查与已经没有后续动作的事项。
 
 安装与卸载不改变 HTTP 协议。`agent-autoloop --version` 显示版本与提交；`agent-autoloop uninstall` 确认后移除自身程序、链接和服务，始终保留规则、密钥和记录；`--yes` 只跳过确认。
+
+## 不可逆的操作：只能在本机终端批准
+
+有的卡片放行的是一旦做了就收不回来的事：删数据、停服务、强推、发布。这类卡片不给链接，推给通道的卡片也没有按钮，正文写明去运行中台的终端批准。
+
+一张卡片是 `irreversible` 还是 `reversible` 是推导出来的，下面任何一条命中就是 `irreversible`：
+
+- 这一轮的规则写了 `"tier": "irreversible"`；
+- 规则写了 `"actions": [...]`，其中有一项在内置清单里：`delete`、`drop`、`stop-service`、`force-push`、`publish`；
+- Agent 的回执里这张问题卡片自己写了 `"tier": "irreversible"`。
+
+其余都是 `reversible`，和以前一样：链接、通道的按钮、命令行都能回答。
+
+`access` 不参与推导。`full` 说的是这个 Agent 能做多少，不是某一个问题在问什么；把它当成来源，`full` 的 Agent 问的每句话都会变成只能在终端批，等于把一个权限等级当成了每张卡片的性质。能做出收不回来的事的规则用 `actions`（或 `tier`）写明；Agent 知道自己这一问是要紧事，就在回执里写 `"tier": "irreversible"`。通知（`notice`、`fyi`）永远按 `reversible` 处理：它只是说一声，不是批准，`full` 的规则照样发得出、你照样一点就结案。
+
+规则可以对单条动作做豁免，比如 `"actions": ["delete", "publish"], "reversible": ["delete"]`：清单里只剩 `publish` 命中，这条规则的卡片还是 `reversible`。豁免只把清单命中降下来，绕不过 `"tier": "irreversible"`。
+
+`actions` 和 `reversible` 只能写清单里的动作，`reversible` 里的每一项都要在 `actions` 里；写错整份规则文件按写错处理，旧规则继续跑，并推一张卡片告诉你在哪。
+
+规则什么都没写的时候，这道闸不生效：只剩 Agent 在回执里自述这一层。所以要拦住的那些事，请在规则里写 `actions`，别指望中台从规则的措辞里认出来。
+
+怎么回答 `irreversible` 的卡片：
+
+- 到运行中台那台电脑的终端里运行 `agent-autoloop answer <卡片> --confirm <卡片>`：会先问选哪一个（或让你直接写回答），再要你输一次卡片编号，输对才批准。卡片正文里就有这条命令，可以照抄。
+- `--confirm` 只在标准输入是终端时有效。脚本、管道、Agent 拿这条命令只会得到错误提示，不会批掉什么。
+- 卡片链接、通道里的按钮、MCP 的 `answer` 工具，都只对 `reversible` 的卡片有效；对 `irreversible` 的返回 401，写明这张卡片只能在终端批准。
+
+**批准从哪儿来，由中台的入口判定，不由请求体说。** 通道的密钥是通道；本机回环连接（`127.0.0.1`、`::1`）算本人的终端；其他来源——包括用本人密钥从别的机器发 `POST /v1/cards/<编号>/answer`——都是 `http`，内核一律拒绝不可逆卡片。请求体里的 `via` 会被忽略，唯一例外是它说自己是 MCP 工具调用（`"via": "mcp"`）：这只让批准更难，伪造它没有好处。所以把中台放到服务器上、自己从笔记本远程操作时，不可逆的卡片仍然只能在那台服务器上的终端里批。
+
+**残余风险：** 批准靠的是“连进来的是本机回环连接”，不是密码学证明。同一个系统账号下、能读 `config.json` 里本人密钥的进程，可以在本机发这条请求，冒充终端批准；`master.key` 能读的话连卡片链接也能重算。真正的隔离是把中台放到单独的系统账号或容器里，让 Agent 碰不到那些文件和那个回环口。
+
+批准记在卡片上：`tier` 是档位，`via` 是从哪儿答的（`tty`、`link`、`channel`、`http`、`mcp`），`by` 是回答的人。`agent-autoloop why <轮次>` 的时间线写得出 `tier` 和 `via`，`/v1/state` 的卡片也多这两项。
+
+兼容：`tier`、`actions`、`reversible` 都可以不写，老的 `rules.json` 不改照跑；老卡片没有 `tier`、`via` 时按 `reversible`、没记下来处理，回答照旧。档位在卡片创建时就定下来了，之后规则改严或改松，已经开着的卡片都不跟着改；要按新规则来，重新触发这件事。通道插件不用改：`irreversible` 的卡片推给通道时 `options` 是空的，正文已经写明去哪批准；本人的 `/v1/state` 和终端里还看得到选项，才选得出要批哪一个。回执里的 `tier` 老中台不认识，会拒收整份回执：中台和接单程序分开部署时先升中台。
 
 ## 失败时会怎样
 

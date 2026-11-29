@@ -8,6 +8,23 @@ function time(value: string | number) {
 }
 const eventText = (event: Row) => `来源 ${event.source} · 类型 ${event.type} · 对象 ${event.subject || "无"}`;
 
+/** Where an approval came from, as someone reading the timeline would say it. */
+const APPROVALS: Record<string, string> = {
+  tty: "终端",
+  link: "卡片链接",
+  channel: "通道",
+  http: "中台接口",
+  mcp: "MCP",
+};
+
+/** How a card was approved: what it could have done, and through which door. Cards from before this say nothing extra. */
+function howApproved(row: Row) {
+  if (!row.tier) return "";
+  const tier = row.tier === "irreversible" ? "不可逆" : "可逆";
+  const via = APPROVALS[row.via] ?? row.via ?? "中台接口";
+  return `（${tier}，经${via}）`;
+}
+
 export function formatWhy(id: number, facts: Fact[]) {
   const allChanges = facts.flatMap((fact) => fact.changes);
   const relations = new Map<string, Row>();
@@ -71,7 +88,7 @@ export function formatWhy(id: number, facts: Fact[]) {
     }
     if (row.decided_at && row.decided_at !== before?.decided_at && (own || events.has(row.answer_event))) {
       const answer = row.answer ?? JSON.parse(row.options)[row.choice];
-      add(row.decided_at, `${row.by || "本人"}回答「${row.title}」：${answer}`);
+      add(row.decided_at, `${row.by || "本人"}${howApproved(row)}回答「${row.title}」：${answer}`);
       if (own) {
         const next = [...relations.values()].filter(
           (relation) => relation.event_id === row.answer_event && relation.run_id !== id,

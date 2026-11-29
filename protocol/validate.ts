@@ -1,6 +1,7 @@
 // The protocol's own checks, with no state behind them: the hub applies them at its door, and a worker applies them to
 // an Agent's receipt before handing it in, while the Agent can still be asked to write it again.
 import { InputError } from "../kernel/errors.ts";
+import type { Tier } from "../kernel/rules.ts";
 
 export const EVENT_TYPE = /^[a-z][a-z0-9_.-]{0,63}$/;
 /** What the protocol allows a card answer to carry: the schema says so, and the hub keeps it. */
@@ -10,8 +11,17 @@ export const ANSWER_REF = 500;
 /** A channel's own reference to the message it sent. */
 export const DELIVERY_REF = 500;
 export type Later = { key: string; at?: string; about?: string; cancel?: boolean };
-export type Ask = { title: string; text: string; options: string[]; recommend?: number; about?: string; key?: string };
-export type Notice = { title: string; text: string; key?: string; fyi?: boolean };
+/** `tier` is what the card says of itself: it may raise the derived tier, never lower it. */
+export type Ask = {
+  title: string;
+  text: string;
+  options: string[];
+  recommend?: number;
+  about?: string;
+  key?: string;
+  tier?: Tier;
+};
+export type Notice = { title: string; text: string; key?: string; fyi?: boolean; tier?: Tier };
 export type Usage = { input?: number; output?: number; cached?: number; cost?: number };
 
 /** Missing figures stay missing: zero is a price or token count that was actually reported. */
@@ -112,11 +122,12 @@ export function dateTime(value: unknown): boolean {
 }
 
 const validAsk = (ask: Item) =>
-  only(ask, ["title", "text", "options", "recommend", "about", "key"]) &&
+  only(ask, ["title", "text", "options", "recommend", "about", "key", "tier"]) &&
   text(ask.title, 200) &&
   text(ask.text, 4000) &&
   optional(ask.about, 4000) &&
   optional(ask.key, 100) &&
+  (ask.tier === undefined || ask.tier === "irreversible" || ask.tier === "reversible") &&
   Array.isArray(ask.options) &&
   ask.options.length >= 2 &&
   ask.options.length <= 5 &&
@@ -130,10 +141,11 @@ const validAsk = (ask: Item) =>
 export const isAsk = (value: unknown) => isItem(value) && validAsk(value as Item);
 
 const validNotice = (notice: Item) =>
-  only(notice, ["title", "text", "key", "fyi"]) &&
+  only(notice, ["title", "text", "key", "fyi", "tier"]) &&
   text(notice.title, 200) &&
   text(notice.text, 4000) &&
   optional(notice.key, 100) &&
+  (notice.tier === undefined || notice.tier === "irreversible" || notice.tier === "reversible") &&
   (notice.fyi === undefined || typeof notice.fyi === "boolean");
 
 const validResolve = (item: Item) =>
