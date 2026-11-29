@@ -42,7 +42,9 @@ jobs:
   # `check.yml` already runs the Windows counterpart of it on every pull request.
   deep-windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    # Measured on the runner, not here: the kills take 402 s and each mutation run about 30 s there, so the 30 minutes
+    # `deep` gets would leave the last mutations fighting the clock.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

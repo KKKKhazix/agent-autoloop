@@ -128,7 +128,9 @@ export function mutate() {
     }
     return { total: mutations.length, killed, survived, invalid, ratio: killed / mutations.length };
   } finally {
-    rmSync(folder, { recursive: true, force: true });
+    // A child that just exited can still hold a file in there for a moment, and on the windows-latest runner that came
+    // back as EPERM on this very call. Node retries EPERM/EBUSY itself, so nothing here has to guess how long to wait.
+    rmSync(folder, { recursive: true, force: true, maxRetries: 10 });
   }
 }
 if (import.meta.main) console.log(JSON.stringify(mutate(), null, 2));
