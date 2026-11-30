@@ -197,7 +197,7 @@ test(
 test("an agent out of quota says when it takes work again", () => {
   const limited = { until: "2026-11-07T05:50:00.000Z", reason: "You've hit your 5-hour limit", since: now };
   const agents = [{ name: "Claude", worker: "m4", online: true, seenAt: now, limited }];
-  assert.match(render({ ...state, agents }, { color: false }), /Claude {2}m4 {2}用量到上限，13:50 自动恢复/);
+  assert.match(render({ ...state, agents }, { color: false }), /Claude {2}m4 {2}暂时不可用，13:50 自动恢复/);
 });
 
 test("on Windows the replay command quotes the way PowerShell reads single quotes", () => {

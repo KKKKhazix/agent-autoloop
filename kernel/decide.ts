@@ -443,7 +443,7 @@ function retryLater(draft: Draft, run: Row, result: Result) {
   return rejected;
 }
 
-/** An agent out of quota gets no work until it resets, and the owner hears once when that is. */
+/** An agent that can't work — out of quota or upstream down — gets no work until then, and the owner hears once. */
 function limit(draft: Draft, run: Row, until: number, error: string) {
   const held = limitOf(draft.view, run.agent, draft.now);
   if (held && Date.parse(held.until) >= until) return;
@@ -463,10 +463,11 @@ function limit(draft: Draft, run: Row, until: number, error: string) {
     hourCycle: "h23",
   }).format(until);
   const words =
-    `有 Agent 用量到上限了，${time} 前不再派活给仍受限的 Agent。排着的和这期间新来的活都留着，到时自动接着做。` +
-    `运行 agent-autoloop status 可以查看当前受限项；想提前试，手动运行一条用到受限 Agent 的规则（agent-autoloop run），跑通就接着给它派活。`;
+    `有 Agent 暂时干不了活（原因：${briefError(error, run.id)}），${time} 前不再派活给它。` +
+    `排着的和这期间新来的活都留着，到时自动接着做。` +
+    `运行 agent-autoloop status 可以查看当前受限项；想提前试，手动运行一条用到它的规则（agent-autoloop run），跑通就接着给它派活。`;
   // Agents on one account are told the same moment: keyed by it, the owner hears of it once.
-  notify(draft, `limit:${iso(until)}`, "Agent 用量到上限", words);
+  notify(draft, `limit:${iso(until)}`, "Agent 暂时不可用", words);
 }
 
 function scheduleReview(draft: Draft, run: Row, later: Later) {

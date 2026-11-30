@@ -145,6 +145,20 @@ export default {
 };`,
 );
 
+// One whose upstream model is down: every launch ends on the same 503, so retrying it at once only burns time.
+mkdirSync(join(home, "plugins", "upstream"), { recursive: true });
+writeFileSync(
+  join(home, "plugins", "upstream", "agent.ts"),
+  `
+export default {
+  command: (t) => ["/bin/sh", "-c", t.command[0]],
+  read(stdout, code) {
+    if (code === null) return {};
+    return { error: "API Error: 503 requested model has no available parent in this Key's group" };
+  },
+};`,
+);
+
 let nextRun = 1;
 const job = (
   over: { use?: string; command?: string[]; session?: string | null; timeout?: number; cwd?: string } = {},
@@ -669,6 +683,18 @@ test("an agent out of quota says until when, and no new session is started for i
   assert.deepEqual([resultOf(hub, limited).outcome, resultOf(hub, limited).limitedUntil], ["failed", resets]);
   assert.equal(resultOf(hub, garbled).limitedUntil, undefined, "the hub would refuse the whole result over it");
   assert.equal(readFileSync(launches, "utf8"), "x\nx\n", "each launched once");
+});
+
+test("a model that is down is held for a cooldown instead of being retried at once", async () => {
+  const hub = fakeHub();
+  const down = job({ use: "upstream", command: ["exit 1"] });
+  hub.jobs.push(down);
+  const w = worker(hub);
+  await until(w, () => hub.results.length === 1);
+  const result = resultOf(hub, down);
+  assert.equal(result.outcome, "failed");
+  const wait = Date.parse(result.limitedUntil) - Date.now();
+  assert.ok(wait > 14 * 60_000 && wait <= 15 * 60_000 + 5_000, `held about 15 minutes, got ${result.limitedUntil}`);
 });
 
 test("a turn that went on in its session and then broke stays there, and its prompt isn't run again", async () => {

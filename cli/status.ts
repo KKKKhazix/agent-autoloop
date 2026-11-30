@@ -194,7 +194,7 @@ export function render(state: any, { color, columns }: { color: boolean; columns
   const whereRoom = Math.max(0, ...presence.map((one) => width(one.where)));
   for (const one of presence) {
     const head = `  ${one.online ? green("●") : red("○")} ${pad(one.name, nameRoom)}  `;
-    const limited = one.limited ? `  ${yellow(`用量到上限，${when(one.limited.until)} 自动恢复`)}` : "";
+    const limited = one.limited ? `  ${yellow(`暂时不可用，${when(one.limited.until)} 自动恢复`)}` : "";
     if (one.online) say(head + dim(one.where) + limited);
     else
       say(

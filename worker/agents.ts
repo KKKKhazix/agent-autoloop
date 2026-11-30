@@ -7,6 +7,7 @@ import { accessSync, constants, existsSync, statSync } from "node:fs";
 import path from "node:path";
 import { findOnPath } from "../host/command.ts";
 import { loadPlugin } from "../host/plugins.ts";
+import { withUpstreamCooldown } from "./upstream.ts";
 import type { Usage } from "../protocol/validate.ts";
 
 export type { Usage } from "../protocol/validate.ts";
@@ -36,7 +37,7 @@ export type Reading = {
   /** What the session has used so far, for amounts the program only gives that way. */
   sessionUsage?: Usage;
   error?: string;
-  /** With `error`: it's out of quota, such as a subscription's usage limit, and can take no work before this ISO time. */
+  /** With `error`: it can take no work before this ISO time, such as a subscription's usage limit or a model that is down. */
   limitedUntil?: string;
   /** Its turn is over, though it may not have exited. */
   finished?: boolean;
@@ -60,8 +61,13 @@ export async function adapterFor(use: string): Promise<Adapter> {
   const known = adapters.get(use);
   if (known) return known;
   const adapter = (await loadPlugin(use, "agent")) as Adapter;
-  adapters.set(use, adapter);
-  return adapter;
+  // Every adapter gets the same upstream cooldown: a model or channel that is down fails the same way for every product.
+  const guarded: Adapter = {
+    ...adapter,
+    read: (stdout, code, stderr) => withUpstreamCooldown(adapter.read(stdout, code, stderr), code),
+  };
+  adapters.set(use, guarded);
+  return guarded;
 }
 
 // Only hits are kept: an update can leave a program missing for a moment (`npm install -g` removes the old one

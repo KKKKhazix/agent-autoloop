@@ -92,8 +92,10 @@ test("agents on one account, told the same reset, make one card, closed when the
   finish(second.run, second.token, limited(at(60)), at(2));
   assert.deepEqual(
     notices().map(({ title, state }) => ({ title, state })),
-    [{ title: "Agent 用量到上限", state: "open" }],
+    [{ title: "Agent 暂时不可用", state: "open" }],
   );
+  assert.match(notices()[0].text, /暂时干不了活/);
+  assert.match(notices()[0].text, /5-hour limit/);
   assert.match(notices()[0].text, /agent-autoloop status/);
   assert.doesNotMatch(notices()[0].text, /甲|乙|意见|告警/);
   execute("runRule", ["告警", "owner", {}], at(3));
