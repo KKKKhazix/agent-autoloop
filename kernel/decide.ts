@@ -158,7 +158,41 @@ const closeStopped = (draft: Draft, run: number, result: string) =>
 const closeOffline = (draft: Draft, worker: string) =>
   closeOpen(draft, (key) => key.startsWith(`worker:${worker}:offline:`), "连上了");
 
-/** An agent's usage limit is over; their shared card closes when nobody is waiting for that reset. */
+/** The limits key for an agent: a model shared by several agents is held as one, an agent without a model by itself. */
+function limitKey(draft: Draft, agent: string) {
+  const model = draft.rules.agents[agent]?.model;
+  return model ? `model:${model}` : agent;
+}
+
+/** The limit row for an agent, including an expired half-open probe that is still running. */
+function limitRow(draft: Draft, agent: string): Row | null {
+  const key = limitKey(draft, agent);
+  return draft.view.get("limits", key) ?? draft.view.get("limits", agent) ?? null;
+}
+
+/** Whether a new run may take the agent: an unexpired limit blocks; an expired one blocks all but one probe. */
+function heldFor(draft: Draft, agent: string, run: Row): Row | null {
+  const row = limitRow(draft, agent);
+  if (!row) return null;
+  if (Date.parse(row.until) > draft.now) return row;
+  if (row.probe_run) {
+    const probe = draft.view.get("runs", row.probe_run);
+    // An unknown probe is stale: waiting for it forever would hold the model with no way back.
+    const going = probe && ["claimed", "queued"].includes(probe.state);
+    if (going && row.probe_run !== run.id) return row;
+  }
+  return null;
+}
+
+/** After the cooldown, let one run through as the probe; the rest wait for its result. */
+function markProbe(draft: Draft, run: Row) {
+  const row = limitRow(draft, run.agent);
+  if (row && Date.parse(row.until) <= draft.now && row.probe_run !== run.id) {
+    put(draft, "limits", row.agent, { probe_run: run.id });
+  }
+}
+
+/** A limit is over; its shared card closes when nobody is waiting for that reset. */
 function lift(draft: Draft, agent: string, result: string) {
   const { until } = draft.view.get("limits", agent)!;
   set(draft, "limits", agent, null);
@@ -325,7 +359,7 @@ function claimNext(draft: Draft, worker: string, claim: string) {
     // What was queued before a pause, or an answer that came in during one, waits for the resume.
     if (!rule || !agents.includes(rule.to) || pauseOf(draft.view, rule, draft.now)) return false;
     // An agent out of quota fails each round within seconds: only one the owner asked for goes, to try it.
-    if (!run.manual && limitOf(draft.view, rule.to, draft.now)) return false;
+    if (!run.manual && heldFor(draft, rule.to, run)) return false;
     const agentLimit = draft.rules.agents[rule.to].maxActive;
     return (
       Date.parse(run.not_before) <= draft.now &&
@@ -340,6 +374,7 @@ function claimNext(draft: Draft, worker: string, claim: string) {
   const run = held ?? runs.find(claimable);
   if (!run) return null;
   if (!held) {
+    if (!run.manual) markProbe(draft, run);
     assignQueued(draft, run);
     settleSession(draft, draft.view.get("runs", run.id)!);
   }
@@ -445,14 +480,21 @@ function retryLater(draft: Draft, run: Row, result: Result) {
 
 /** An agent that can't work — out of quota or upstream down — gets no work until then, and the owner hears once. */
 function limit(draft: Draft, run: Row, until: number, error: string) {
-  const held = limitOf(draft.view, run.agent, draft.now);
+  const model = draft.rules.agents[run.agent]?.model;
+  const key = model ? `model:${model}` : run.agent;
+  const held = limitOf(draft.view, key, draft.now) ?? limitOf(draft.view, run.agent, draft.now);
   if (held && Date.parse(held.until) >= until) return;
-  if (draft.view.get("limits", run.agent)) lift(draft, run.agent, held ? "恢复时间推后了" : "恢复了");
-  put(draft, "limits", run.agent, {
-    agent: run.agent,
+  if (draft.view.get("limits", key)) lift(draft, key, held ? "恢复时间推后了" : "恢复了");
+  if (key !== run.agent && draft.view.get("limits", run.agent)) {
+    lift(draft, run.agent, held ? "恢复时间推后了" : "恢复了");
+  }
+  put(draft, "limits", key, {
+    agent: key,
+    ...(model ? { model } : {}),
     until: iso(until),
     reason: error,
     since: held?.since ?? draft.at,
+    probe_run: null,
   });
   const time = new Intl.DateTimeFormat("zh-CN", {
     timeZone: draft.rules.timezone,
@@ -462,8 +504,9 @@ function limit(draft: Draft, run: Row, until: number, error: string) {
     minute: "2-digit",
     hourCycle: "h23",
   }).format(until);
+  const who = model ? `模型 ${model}` : "有 Agent";
   const words =
-    `有 Agent 暂时干不了活（原因：${briefError(error, run.id)}），${time} 前不再派活给它。` +
+    `${who} 暂时干不了活（原因：${briefError(error, run.id)}），${time} 前不再派活给它。` +
     `排着的和这期间新来的活都留着，到时自动接着做。` +
     `运行 agent-autoloop status 可以查看当前受限项；想提前试，手动运行一条用到它的规则（agent-autoloop run），跑通就接着给它派活。`;
   // Agents on one account are told the same moment: keyed by it, the owner hears of it once.
@@ -571,13 +614,13 @@ function finish(draft: Draft, id: number, token: string, given: unknown) {
   else {
     rejected = applyReceipt(draft, run, result);
     // Only the owner's round is handed out while an agent is held: getting through says it works again.
-    const held = limitOf(draft.view, run.agent, draft.now);
+    const held = limitRow(draft, run.agent);
     if (held && run.claimed_at >= held.since) {
       // The rounds that hit the limit were put off to the reset: they go now with the rest.
       for (const waiting of rows(draft.view, "runs", { state: "queued", agent: run.agent })) {
         if (waiting.not_before === held.until) put(draft, "runs", waiting.id, { not_before: draft.at });
       }
-      lift(draft, run.agent, "提前恢复了");
+      lift(draft, held.agent, "提前恢复了");
     }
   }
   put(draft, "runs", id, { last_answer: JSON.stringify(rejected) });
@@ -658,7 +701,14 @@ function tick(draft: Draft) {
     reopen(draft, pause.name, Date.parse(pause.until));
   }
   for (const limit of rows(draft.view, "limits")) {
-    if (Date.parse(limit.until) <= now) lift(draft, limit.agent, "恢复了");
+    if (Date.parse(limit.until) > now) continue;
+    // An expired limit with a probe still running stays until that probe says whether the model is back. An unknown
+    // probe is stale: waiting for it forever would hold the model with no way back.
+    const probe = limit.probe_run ? draft.view.get("runs", limit.probe_run) : null;
+    const going = probe && ["claimed", "queued"].includes(probe.state);
+    if (going) continue;
+    if (limit.probe_run) set(draft, "limits", limit.agent, { probe_run: null });
+    lift(draft, limit.agent, "恢复了");
   }
   for (const rule of rules) {
     if (eventRule(rule)) continue;

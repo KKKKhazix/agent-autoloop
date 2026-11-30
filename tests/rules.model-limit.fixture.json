@@ -1,0 +1,39 @@
+{
+  "timezone": "Asia/Shanghai",
+  "sources": { "app": { "name": "应用" } },
+  "agents": {
+    "a1": { "name": "甲", "worker": "w1", "use": "claude", "model": "shared", "effort": "high" },
+    "a2": { "name": "乙", "worker": "w2", "use": "codex", "model": "shared" },
+    "a3": { "name": "丙", "worker": "w3", "use": "command", "command": ["echo", "{prompt}"], "model": "other" }
+  },
+  "channels": {},
+  "rules": [
+    {
+      "name": "one",
+      "when": { "source": "app", "types": ["one.*"] },
+      "to": "a1",
+      "cwd": "~/x",
+      "prompt": "一。",
+      "group": "g1",
+      "parallel": 3
+    },
+    {
+      "name": "two",
+      "when": { "source": "app", "types": ["two.*"] },
+      "to": "a2",
+      "cwd": "~/y",
+      "prompt": "二。",
+      "group": "g2",
+      "parallel": 3
+    },
+    {
+      "name": "three",
+      "when": { "source": "app", "types": ["three.*"] },
+      "to": "a3",
+      "cwd": "~/z",
+      "prompt": "三。",
+      "group": "g3",
+      "parallel": 3
+    }
+  ]
+}
