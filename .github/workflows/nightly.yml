@@ -36,7 +36,7 @@ jobs:
       - if: github.event_name != 'pull_request'
         run: npm test
       - run: npm run test:deep
-  # The same two checks where the hub runs as a long-lived process for most people. They were Linux-only because the
+  # The same two checks on Windows. They were Linux-only because the
   # mutation copy made a directory symlink, which a Windows account is not always allowed to make (#430 links it with a
   # junction instead). `npm test` stays out of this one: the rest of the suite needs POSIX shell fixtures, and
   # `check.yml` already runs the Windows counterpart of it on every pull request.
