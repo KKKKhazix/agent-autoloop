@@ -44,6 +44,9 @@ const RESEND_WINDOW = 57 * MINUTE;
 const LIMIT_LONGEST = 8 * 24 * 60 * MINUTE;
 /** How long a chain of events causing events can get before it stops being dispatched. */
 const MAX_HOPS = 8;
+/** One run gone quiet usually comes back on its own; this many of a rule's within the window means it's stuck. */
+const STUCK_AFTER = 3;
+const STUCK_WITHIN = 60 * MINUTE;
 /** Failures in a row after which a run stops being retried: each try spends the owner's real tokens. */
 const MAX_ATTEMPTS = 10;
 const NOT_TRYING = { tries: 0, first_try_at: null, not_before: null };
@@ -296,7 +299,8 @@ function sweep(draft: Draft) {
         put(draft, "runs", run.id, { state: "unknown" });
         const agent = configuration(draft.view, run.rules_version).agents[run.agent].name;
         const words = `交给 ${agent} 后超过 5 分钟没有回音，不确定做没做完；后续新任务照常处理。`;
-        notify(draft, `run:${run.id}:unknown`, run.rule, words, threadOf(run));
+        notify(draft, `run:${run.id}:unknown`, run.rule, words, { ...threadOf(run), quiet: true });
+        tellIfStuck(draft, run);
       }
     }
     const waiting = waitingOn(draft.view, worker, now);
@@ -312,6 +316,20 @@ function sweep(draft: Draft) {
     const check = neverSeen ? "有没有开机联网" : "是不是关机、休眠或断网了";
     notify(draft, key, "接单程序没连上", `${situation}（请看一眼那台电脑${check}）。`);
   }
+}
+
+/** A run gone quiet is only kept; the owner hears once when a rule's runs keep going quiet, unless it says never. */
+function tellIfStuck(draft: Draft, run: Row) {
+  const since = iso(draft.now - STUCK_WITHIN);
+  const wentQuiet = (card: Row) => /^run:\d+:unknown$/.test(card.key) && card.created_at >= since;
+  const count = rows(draft.view, "cards", { rule: run.rule, kind: "notice" }).filter(wentQuiet).length;
+  if (count < STUCK_AFTER) return;
+  const key = `rule:${run.rule}:stuck`;
+  const [last] = rows(draft.view, "cards", { key }, 1, true);
+  if (last && (last.state === "open" || last.created_at >= since)) return;
+  const words = `这条规则 1 小时内已有 ${count} 轮超过 5 分钟没有回音，好像卡住了，请看一眼。`;
+  const quiet = ruleNamed(draft, run.rule)?.tell === "never";
+  notify(draft, key, run.rule, words, { rule: run.rule, grp: run.grp, quiet });
 }
 
 function claimNext(draft: Draft, worker: string, claim: string) {

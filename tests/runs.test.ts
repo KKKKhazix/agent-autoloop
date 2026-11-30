@@ -18,6 +18,8 @@
 // A rule moved to another group counts what it already has going in its old group, so it runs twice at once (issue #362).
 // Rule and agent limits must hold across different subjects and rules, without losing their separate queued work.
 // A card about a failing run hands the owner an agent's whole multi-line error.
+// One run gone quiet is pushed to the owner although it usually comes back; a rule whose runs keep going quiet is not
+// pushed, pushed again while its card is open or within the hour, counted with another rule's, or pushed under tell never.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { at, setup } from "./helpers.ts";
@@ -546,7 +548,7 @@ test("a run token works only for its run, and only for that attempt; a replay ge
   assert.equal(told().filter((m) => m.title === "一张").length, 1);
 });
 
-test("work a worker took and stopped reporting while it keeps coming is told once as unknown; a late result still counts", () => {
+test("work a worker took and stopped reporting while it keeps coming is kept once as unknown, not pushed; a late result still counts", () => {
   clean();
   const unknown = () => told().filter((m) => m.key.startsWith("run:"));
   ingest("ops", alert("probe.public"), at(0));
@@ -560,6 +562,7 @@ test("work a worker took and stopped reporting while it keeps coming is told onc
   assert.equal(state(job.run), "unknown");
   assert.equal(unknown().length, 1);
   assert.match(unknown()[0].text, /交给 乙 后超过 5 分钟没有回音，不确定做没做完/);
+  assert.equal(one<{ quiet: number }>("SELECT quiet FROM cards WHERE key = ?", [`run:${job.run}:unknown`])!.quiet, 1);
   heartbeat("w2", [], at(12));
   sweep(at(12));
   assert.equal(unknown().length, 1);
@@ -568,6 +571,70 @@ test("work a worker took and stopped reporting while it keeps coming is told onc
   finish(job.run, job.token, { outcome: "done", summary: "其实修好了" }, at(14));
   assert.equal(state(job.run), "done");
   assert.equal(unknown()[0].state, "closed", "the card closes once the result is in");
+});
+
+test("a rule whose runs go quiet three times within the hour is pushed once as stuck; never stays quiet", () => {
+  clean();
+  // One subject each time, so each is a run of its own; the worker keeps coming but never mentions it.
+  const goQuiet = (worker: string, subject: string, minute: number) => {
+    ingest("ops", alert(subject), at(minute));
+    const job = claim(worker, at(minute))!;
+    heartbeat(worker, [], at(minute + 6));
+    sweep(at(minute + 6));
+    assert.equal(state(job.run), "unknown");
+  };
+  const cards = () =>
+    all<{ key: string; title: string; text: string; quiet: number }>(
+      "SELECT key, title, text, quiet FROM cards ORDER BY id",
+    );
+  const stuck = () => cards().filter((card) => card.key.endsWith(":stuck"));
+
+  goQuiet("w2", "a", 0);
+  goQuiet("w2", "b", 70);
+  goQuiet("w2", "c", 80);
+  assert.deepEqual(stuck(), [], "the first went quiet over an hour before the third");
+  goQuiet("w2", "d", 90);
+  assert.deepEqual(
+    stuck().map((card) => [card.title, card.text, card.quiet]),
+    [["告警", "这条规则 1 小时内已有 3 轮超过 5 分钟没有回音，好像卡住了，请看一眼。", 0]],
+  );
+  goQuiet("w2", "e", 100);
+  assert.equal(stuck().length, 1, "told once, not again for the fourth");
+  assert.ok(
+    cards()
+      .filter((card) => card.key.endsWith(":unknown"))
+      .every((card) => card.quiet === 1),
+  );
+
+  clean();
+  goQuiet("w2", "a", 0);
+  goQuiet("w2", "b", 10);
+  ingest("app", note(1), at(20));
+  claim("w1", at(20));
+  heartbeat("w1", [], at(26));
+  sweep(at(26));
+  assert.equal(cards().filter((card) => card.key.endsWith(":unknown")).length, 3);
+  assert.deepEqual(stuck(), [], "two rules' quiet runs don't add up");
+
+  clean();
+  for (const [subject, minute] of [
+    ["a", 0],
+    ["b", 10],
+    ["c", 20],
+  ] as const)
+    goQuiet("w1", subject, minute);
+  assert.deepEqual(
+    cards()
+      .filter((card) => card.key.startsWith("run:") || card.key.endsWith(":stuck"))
+      .map((card) => [card.key.endsWith(":stuck"), card.quiet]),
+    [
+      [false, 1],
+      [false, 1],
+      [false, 1],
+      [true, 1],
+    ],
+    "never: even stuck is kept, not pushed",
+  );
 });
 
 test("a worker gone with work in hand keeps the work, is told once each time it goes away, and the card closes when it's back", () => {
