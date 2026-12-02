@@ -1,8 +1,9 @@
 // Reading the command line: `init --help` used to install instead of printing how to use it, a misspelt `--port` installed
 // with the default in silence, and an invalid port left a broken installation that could neither start nor be initialized
 // again; `update --help` and `uninstall --yes --help` ran the real update or uninstall; boolean flags before positional
-// words swallowed the words, `--flag=value` was rejected, and `--yes=false` counted as `--yes`; any other command went ahead without
-// what a flag it doesn't read had asked for, and a result given to `resolve` must not be taken for flags. All found here by
+// words swallowed the words, `--flag=value` was rejected, `--yes=false` counted as `--yes`, and a value-taking flag with no
+// value was silently ignored; any other command went ahead without what a flag it doesn't read had asked for, and a result
+// given to `resolve` must not be taken for flags. All found here by
 // running the real program in a home of its own and looking at what it wrote. Nothing is installed, updated or uninstalled,
 // no service is touched and no Agent is called.
 import assert from "node:assert/strict";
@@ -97,6 +98,19 @@ test("boolean flags before positional words leave the words intact, and --flag=v
   const badBool = await run(["uninstall", "--yes=false"]);
   assert.equal(badBool.code, 1);
   assert.match(badBool.stderr, /--yes 不接参数值/);
+});
+
+test("a flag that needs a value stops when it has none, before the command does anything", async () => {
+  for (const args of [
+    ["pause", "早报", "--until"],
+    ["run", "早报", "--reason="],
+  ]) {
+    const ran = await run(args);
+    assert.equal(ran.code, 1);
+    assert.match(ran.stderr, new RegExp(`${args[2].split("=")[0]} 要接参数值`));
+    assert.doesNotMatch(ran.stderr, /还没装好/);
+    assert.equal(existsSync(join(ran.home, "config.json")), false);
+  }
 });
 
 test("an invalid init port stops before leaving a broken installation", async () => {
