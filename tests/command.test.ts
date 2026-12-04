@@ -8,11 +8,20 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
-import { POWERSHELL, commandLine, findOnPath } from "../host/command.ts";
+import { POWERSHELL, commandLine, findOnPath, processIdentitySync } from "../host/command.ts";
 
 const windows = process.platform === "win32";
 const scratch = mkdtempSync(join(tmpdir(), "agent-autoloop-command-"));
 after(() => rmSync(scratch, { recursive: true, force: true }));
+
+test("a process identity is stable and names the process command", () => {
+  const first = processIdentitySync(process.pid);
+  const second = processIdentitySync(process.pid);
+  assert.deepEqual(second, first);
+  assert.equal(first.pid, process.pid);
+  assert.ok(first.startedAt > 0 && first.startedAt <= Date.now());
+  assert.match(first.command, /node|agent-autoloop/i);
+});
 
 // A blank entry names whatever folder the process is in, so the planted program has to sit in the one the test runs from.
 test("a blank PATH entry doesn't make the current folder a place to look", () => {

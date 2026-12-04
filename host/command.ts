@@ -95,6 +95,49 @@ export function powershell(script: string) {
 
 export const psQuote = (word: string) => `'${word.replaceAll("'", "''")}'`;
 
+export type ProcessIdentity = {
+  pid: number;
+  startedAt: number;
+  command: string;
+};
+
+const identityCommandOf = (pid: number): [string, string[]] =>
+  process.platform === "win32"
+    ? [
+        POWERSHELL,
+        encoded(`$p = Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}'
+if ($null -eq $p) { exit 1 }
+$started = [DateTimeOffset]$p.CreationDate
+@{ pid = [int]$p.ProcessId; startedAt = $started.ToUnixTimeMilliseconds(); command = [string]$p.CommandLine } | ConvertTo-Json -Compress`),
+      ]
+    : ["ps", ["-ww", "-p", String(pid), "-o", "lstart=", "-o", "command="]];
+
+export function processIdentitySync(pid: number): ProcessIdentity {
+  if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error(`无效的进程号：${pid}`);
+  const [program, args] = identityCommandOf(pid);
+  const output = execFileSync(program, args, {
+    encoding: "utf8",
+    env: process.platform === "win32" ? process.env : { ...process.env, LC_ALL: "C" },
+    windowsHide: true,
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
+  let identity: ProcessIdentity;
+  if (process.platform === "win32") identity = JSON.parse(output) as ProcessIdentity;
+  else {
+    const startedAt = Date.parse(output.slice(0, 24));
+    identity = { pid, startedAt, command: output.slice(24).trim() };
+  }
+  if (
+    identity.pid !== pid ||
+    !Number.isSafeInteger(identity.startedAt) ||
+    identity.startedAt <= 0 ||
+    typeof identity.command !== "string" ||
+    !identity.command
+  )
+    throw new Error(`读不到进程 ${pid} 的身份`);
+  return identity;
+}
+
 const commandOf = (pid: number): [string, string[]] =>
   process.platform === "win32"
     ? [POWERSHELL, encoded(`(Get-CimInstance Win32_Process -Filter 'ProcessId = ${pid}').CommandLine`)]
