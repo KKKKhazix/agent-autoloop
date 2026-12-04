@@ -27,7 +27,10 @@ if (script.includes("Register-ScheduledTask") && existsSync(${JSON.stringify(ref
   process.exit(1);
 }
 if (script.includes("Unregister-ScheduledTask")) process.stdout.write("removed");
-if (script.includes("Win32_Process")) process.stdout.write("node agent-autoloop.ts up");
+if (script.includes("Win32_Process")) {
+  const pid = Number(/ProcessId = (\\d+)/.exec(script)?.[1]);
+  process.stdout.write(JSON.stringify({ pid, startedAt: 1, command: "node agent-autoloop.ts up" }));
+}
 `,
 );
 chmodSync(join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"), 0o755);
@@ -38,7 +41,7 @@ const { installService } = await import("../host/service.ts");
  * once stopped it is gone rather than left unreaped. */
 function runningHub() {
   const pid = Number(spawnSync("sh", ["-c", "sleep 60 >/dev/null 2>&1 & echo $!"], { encoding: "utf8" }).stdout);
-  writeFileSync(join(home, "up.pid"), String(pid));
+  writeFileSync(join(home, "up.pid"), JSON.stringify({ pid, startedAt: 1, command: "node agent-autoloop.ts up" }));
   return pid;
 }
 const alive = (pid: number) => {

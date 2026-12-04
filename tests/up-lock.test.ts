@@ -65,9 +65,15 @@ test("a number left in up.pid that is now its own doesn't stop it starting; a se
     if (!ready) await new Promise((resolve) => setTimeout(resolve, 100));
   }
   assert.ok(ready, "it started");
-  assert.equal(readFileSync(join(home, "up.pid"), "utf8"), String(up.pid));
+  const identity = JSON.parse(readFileSync(join(home, "up.pid"), "utf8")) as { pid: number };
+  assert.equal(identity.pid, up.pid);
 
   const second = spawnSync(process.execPath, [...program, "up"], { env, encoding: "utf8", timeout: 30_000 });
   assert.notEqual(second.status, 0);
   assert.match(second.stderr, /已经在跑了/);
+
+  writeFileSync(join(home, "up.pid"), "replacement");
+  up.kill("SIGTERM");
+  await ended;
+  assert.equal(readFileSync(join(home, "up.pid"), "utf8"), "replacement");
 });

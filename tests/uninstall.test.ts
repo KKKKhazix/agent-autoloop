@@ -1,6 +1,6 @@
 // `agent-autoloop uninstall`, run from a copy of the program laid out as an install is, in a throwaway home with stand-ins for
 // launchctl and systemctl: nothing real can be reached. Failure cases: the service keeps running, or one started by hand does;
-// a process that only has the old number is killed; a link is left behind, in ~/.local/bin, elsewhere on PATH or among the
+// a process that only reused the old number is killed; a link is left behind, in ~/.local/bin, elsewhere on PATH or among the
 // Agents' Skills, or reinstalling over the kept data doesn't bring them back; someone's own file, folder or link of the same name is removed, or a link that leads somewhere else; the
 // data is deleted by uninstall or --yes; with nobody at a terminal it hangs on the question; AGENT_AUTOLOOP_HOME
 // naming the user's home, or a folder this program didn't make, gets it deleted.
@@ -19,11 +19,13 @@ import {
   rmSync,
   symlinkSync,
   unlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+import { processIdentitySync } from "../host/command.ts";
 
 const repo = join(import.meta.dirname, "..");
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "agent-autoloop-uninstall-")));
@@ -179,24 +181,58 @@ test("installing the service again brings back a Skill link that uninstalling to
   assert.ok(lstatSync(skillLink(it)).isSymbolicLink());
 });
 
-test("a hub started by hand is stopped too; a process that only has the old number isn't", async () => {
-  const it = install();
-  const asIfUp = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "agent-autoloop", "up"], {
+const asIfUp = () => {
+  const child = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)", "agent-autoloop", "up"], {
     stdio: "ignore",
   });
-  children.push(asIfUp);
-  writeFileSync(join(it.hub, "up.pid"), String(asIfUp.pid));
-  const stopped = new Promise((resolve) => asIfUp.on("exit", resolve));
+  children.push(child);
+  return child;
+};
+
+const pidOf = (child: ChildProcess) => {
+  assert.notEqual(child.pid, undefined);
+  return child.pid!;
+};
+
+test("a hub started by hand is stopped only while its saved identity still matches", async () => {
+  const it = install();
+  const running = asIfUp();
+  writeFileSync(join(it.hub, "up.pid"), JSON.stringify(processIdentitySync(pidOf(running))));
+  const stopped = new Promise((resolve) => running.on("exit", resolve));
   assert.equal(it.run(["uninstall", "--yes"]).status, 0);
   await stopped;
 
   const other = install();
-  const someoneElse = spawn("/bin/sleep", ["30"], { stdio: "ignore" });
-  children.push(someoneElse);
-  writeFileSync(join(other.hub, "up.pid"), String(someoneElse.pid));
+  const replacement = asIfUp();
+  const identity = processIdentitySync(pidOf(replacement));
+  writeFileSync(join(other.hub, "up.pid"), JSON.stringify({ ...identity, startedAt: identity.startedAt - 1_000 }));
   assert.equal(other.run(["uninstall", "--yes"]).status, 0);
-  assert.equal(someoneElse.exitCode, null);
-  assert.equal(someoneElse.signalCode, null);
+  assert.equal(replacement.exitCode, null);
+  assert.equal(replacement.signalCode, null);
+});
+
+test("a legacy PID is trusted only when its process already existed when the file was written", async () => {
+  const matching = install();
+  const oldUp = asIfUp();
+  processIdentitySync(pidOf(oldUp));
+  writeFileSync(join(matching.hub, "up.pid"), String(pidOf(oldUp)));
+  const stopped = new Promise((resolve) => oldUp.on("exit", resolve));
+  assert.equal(matching.run(["uninstall", "--yes"]).status, 0);
+  await stopped;
+
+  const stale = install();
+  const reused = asIfUp();
+  const file = join(stale.hub, "up.pid");
+  writeFileSync(file, String(pidOf(reused)));
+  const beforeItStarted = new Date(processIdentitySync(pidOf(reused)).startedAt - 1_000);
+  utimesSync(file, beforeItStarted, beforeItStarted);
+  assert.equal(stale.run(["uninstall", "--yes"]).status, 0);
+  assert.equal(reused.exitCode, null);
+  assert.equal(reused.signalCode, null);
+
+  const broken = install();
+  writeFileSync(join(broken.hub, "up.pid"), "{not json");
+  assert.equal(broken.run(["uninstall", "--yes"]).status, 0);
 });
 
 test("AGENT_AUTOLOOP_HOME can name anything: a folder this program didn't make, or the user's home, isn't deleted", () => {

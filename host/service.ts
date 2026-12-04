@@ -2,12 +2,14 @@
 // it stops.
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { HOME } from "./home.ts";
 import { stablePath } from "./node-path.ts";
-import { powershell, processCommandSync, psQuote } from "./command.ts";
+import { powershell, processIdentitySync, psQuote, type ProcessIdentity } from "./command.ts";
+
+export type UpIdentity = ProcessIdentity;
 
 const PROGRAM = path.join(import.meta.dirname, "..", "bin", "agent-autoloop.ts");
 /** Another install on this machine (another AGENT_AUTOLOOP_HOME) has a service of its own. */
@@ -229,26 +231,78 @@ export function removeService() {
   }
 }
 
-/** The process that left its number in up.pid, if it still is that process: the number may be someone else's by now. */
-export function runningUp() {
+const isIdentity = (value: unknown): value is UpIdentity => {
+  const identity = value as Partial<UpIdentity> | null;
+  return (
+    typeof identity === "object" &&
+    identity !== null &&
+    Number.isSafeInteger(identity.pid) &&
+    identity.pid! > 0 &&
+    Number.isSafeInteger(identity.startedAt) &&
+    identity.startedAt! > 0 &&
+    typeof identity.command === "string" &&
+    identity.command.length > 0
+  );
+};
+const sameIdentity = (left: UpIdentity, right: UpIdentity) =>
+  left.pid === right.pid && left.startedAt === right.startedAt && left.command === right.command;
+const isUp = ({ command }: UpIdentity) => /agent-autoloop(\.ts)?"? up\b/.test(command);
+
+export const upIdentity = (pid = process.pid): UpIdentity => processIdentitySync(pid);
+
+function runningUpProcess() {
   const file = path.join(HOME, "up.pid");
   if (!existsSync(file)) return null;
-  const pid = readFileSync(file, "utf8").trim();
-  let command = "";
+  let saved: string;
+  let modified: number;
   try {
-    command = processCommandSync(Number(pid));
-  } catch {}
-  return /agent-autoloop(\.ts)?"? up\b/.test(command) ? Number(pid) : null;
+    saved = readFileSync(file, "utf8").trim();
+    modified = statSync(file).mtimeMs;
+  } catch {
+    return null;
+  }
+  const legacy = /^[1-9]\d*$/.test(saved);
+  let expected: UpIdentity | null = null;
+  let pid: number;
+  if (legacy) pid = Number(saved);
+  else {
+    try {
+      const parsed: unknown = JSON.parse(saved);
+      if (!isIdentity(parsed)) return null;
+      expected = parsed;
+      pid = expected.pid;
+    } catch {
+      return null;
+    }
+  }
+  let current: UpIdentity;
+  try {
+    current = upIdentity(pid);
+  } catch {
+    return null;
+  }
+  if (!isUp(current)) return null;
+  if (expected ? !sameIdentity(current, expected) : current.startedAt > modified) return null;
+  return current;
+}
+
+/** The process that left its identity in up.pid, if it still is that exact Agent Autoloop process. */
+export function runningUp() {
+  return runningUpProcess()?.pid ?? null;
 }
 
 /** Stopping a service returns before its process is gone, and one started by hand has no service to stop it. */
 export function stopUp() {
-  const pid = runningUp();
-  if (pid === null) return;
+  const running = runningUpProcess();
+  if (running === null) return;
   try {
-    process.kill(pid, "SIGTERM");
+    process.kill(running.pid, "SIGTERM");
   } catch {}
-  for (let tries = 0; tries < 50 && runningUp() !== null; tries++) pause(100);
+  for (let tries = 0; tries < 50; tries++) {
+    const current = runningUpProcess();
+    if (current === null || !sameIdentity(current, running)) break;
+    pause(100);
+  }
 }
 
 /** The service this program installs and can restart. */
