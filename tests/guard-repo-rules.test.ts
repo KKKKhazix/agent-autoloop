@@ -1,10 +1,12 @@
-// Repository-wide guardrails mechanized from contributor rules and public OSS doc contracts.
+// Repository-wide guardrails mechanized from contributor rules, ablation findings, and public OSS doc contracts.
 // Failure cases: a workflow or composite action pins a GitHub Action by mutable tag instead of a 40-char SHA;
 // package.json hardcodes a version instead of keeping versions on Git tags; a built-in plugin breaks the standard
 // plugins/<name>/{agent,channel,source}.ts layout or is omitted from the READMEs; delivery checks out or clones PR code;
 // a test file omits its opening failure-mode comment; a non-ASCII PowerShell script drops its UTF-8 BOM; a Markdown
 // relative link or heading anchor breaks; a recipe directory is omitted from tests or user docs; a doc executed by tests
-// is skipped as docs-only in scripts/ci-scope.sh; or a competing root agent-rule file is added beside AGENTS.md.
+// is skipped as docs-only in scripts/ci-scope.sh; a competing root agent-rule file is added beside AGENTS.md;
+// an archived internal spec is reintroduced; AGENTS.md re-adds eager full-protocol preloading; a doc path cited in
+// production code/scripts/workflows goes missing; or docs/protocol.md drops a public anchor cited by external OSS docs.
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, normalize, relative } from "node:path";
@@ -250,5 +252,41 @@ test("docs executed or installed by tests are never classified as docs-only skip
 test("no competing root agent-rule files exist beside AGENTS.md", () => {
   for (const file of COMPETING_RULE_FILES) {
     assert.equal(existsSync(join(ROOT, file)), false, `do not add competing root rule file ${file}; use AGENTS.md`);
+  }
+});
+
+test("archived internal docs are not reintroduced and AGENTS.md does not eagerly preload large reference specs", () => {
+  assert.equal(
+    existsSync(join(ROOT, "docs", "state-machines.md")),
+    false,
+    "docs/state-machines.md was retired and archived; keep state invariants in code and tests",
+  );
+  const agents = readFileSync(join(ROOT, "AGENTS.md"), "utf8");
+  assert.doesNotMatch(
+    agents,
+    /docs\/protocol\.md|docs\/architecture(?:\.en)?\.svg/,
+    "AGENTS.md must not eagerly preload docs/protocol.md or architecture SVGs into every contributor run",
+  );
+});
+
+test("repo-local doc paths cited in production code, scripts, and workflows exist", () => {
+  const roots = ["bin", "cli", "host", "kernel", "plugins", "protocol", "worker", "scripts", ".github"];
+  const docRefRe = /\b((?:docs|skills)\/[A-Za-z0-9_./-]+\.(?:md|svg))\b/g;
+  for (const dir of roots) {
+    for (const rel of walkFiles(join(ROOT, dir), (file) => /\.(?:ts|sh|yml|yaml|ps1)$/.test(file))) {
+      const text = readFileSync(join(ROOT, rel), "utf8");
+      for (const match of text.matchAll(docRefRe)) {
+        const ref = match[1];
+        if (ref.includes("*")) continue;
+        assert.ok(existsSync(join(ROOT, ref)), `${rel} cites missing repo doc ${ref}`);
+      }
+    }
+  }
+});
+
+test("public docs/protocol.md retains all externally-referenced OSS section anchors", () => {
+  const slugs = headingSlugs(readFileSync(join(ROOT, "docs", "protocol.md"), "utf8"));
+  for (const anchor of ["来源把世界变成事件", "本人看全局回答结案停止", "一致性和复现", "历史增长实测", "版本与兼容"]) {
+    assert.ok(slugs.has(anchor), `docs/protocol.md must retain public anchor #${anchor}`);
   }
 });
