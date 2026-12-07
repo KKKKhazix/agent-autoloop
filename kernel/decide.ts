@@ -132,8 +132,11 @@ function assignQueued(draft: Draft, run: Row) {
   if (!rule) return;
   // Under new rules the draft's own are still the old ones.
   const agent = takerOf(draft, rule, run, rules) ?? rule.to;
-  const session = agent === run.agent ? {} : nulls("session", "resume");
-  put(draft, "runs", run.id, { agent, grp: rule.group, rules_version: config.version, ...session });
+  // Put off to the reset of the agent it had: going to one that is free, it doesn't wait for that.
+  const held = limitOf(draft.view, run.agent, draft.now);
+  const parked = held && run.not_before === held.until && !limitOf(draft.view, agent, draft.now);
+  const moved = agent === run.agent ? {} : { ...nulls("session", "resume"), ...(parked && { not_before: draft.at }) };
+  put(draft, "runs", run.id, { agent, grp: rule.group, rules_version: config.version, ...moved });
 }
 const threadOf = (run: Row) => ({ rule: run.rule, lane: run.lane, grp: run.grp });
 
@@ -222,7 +225,8 @@ function enqueue(
     rows(draft.view, "runs", { rule: rule.name, lane, state: "queued" })[0] ??
     add(draft, "runs", { rule: rule.name, agent: rule.to, grp: rule.group, lane, state: "queued", ...stamps });
   put(draft, "run_events", `${run.id}:${event}`, { run_id: run.id, event_id: event });
-  if (going) put(draft, "runs", run.id, { resume: going.session, agent: going.agent });
+  // A round waiting to try again in a session of its own goes on in that one, with its agent.
+  if (going && !run.session) put(draft, "runs", run.id, { resume: going.session, agent: going.agent });
   return run.id as number;
 }
 
@@ -464,7 +468,8 @@ function retryLater(draft: Draft, run: Row, result: Result) {
       set(draft, "run_events", `${other.id}:${link.event_id}`, null);
     }
     set(draft, "runs", other.id, null);
-    if (other.resume) put(draft, "runs", id, { resume: other.resume });
+    // A session goes with the agent that has it, and this round's own comes first.
+    if (other.resume && !run.session) put(draft, "runs", id, { resume: other.resume, agent: other.agent });
   }
   if (!handedOn && !result.notice?.some((notice) => !notice.fyi) && attempts === 3) {
     const clock = { timeZone: draft.rules.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;

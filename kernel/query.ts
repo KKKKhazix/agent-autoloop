@@ -17,7 +17,7 @@ export function pauseOf(view: View, rule: Rule, now: number): Row | null {
 /** The agents that may take a rule's work, in order: the one it names, then each one's fallback, each agent once. */
 export function lineupOf(rules: Rules, first: string): string[] {
   const line: string[] = [];
-  for (let agent: string | undefined = first; agent && rules.agents[agent] && !line.includes(agent);) {
+  for (let agent: string | undefined = first; agent && Object.hasOwn(rules.agents, agent) && !line.includes(agent);) {
     line.push(agent);
     agent = rules.agents[agent].fallback;
   }

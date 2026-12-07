@@ -8,7 +8,9 @@
 // with all of them held, the round waits for the reset of the one that failed last instead of the first one back; a chain
 // that comes back to where it started goes round forever; the agent the rule names doesn't get its work back once it
 // resets; a session one agent started is handed to another, or an answer leaves the agent that asked the question while
-// that one is free; a fallback that isn't a registered agent, or is the agent itself, is taken; the owner is told the work
+// that one is free; a review or an answer for the same matter takes a round waiting to try again in its own session to the
+// other agent, or the round's merge with one queued meanwhile gives one agent the other's session; work put off to the
+// reset of an agent that is given a fallback only then still waits for the reset; a fallback that isn't a registered agent, or is the agent itself, is taken; the owner is told the work
 // waits for the reset when it has gone to a fallback.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -58,6 +60,7 @@ function hub(fallbacks: Record<string, string> = { a1: "a2", a2: "a3" }) {
       limitedUntil: new Date(now + minutes * MINUTE).toISOString(),
     }),
     pass: (minutes: number) => void (now += minutes * MINUTE),
+    at: (minutes: number) => new Date(now + minutes * MINUTE).toISOString(),
     notices: () => rows(view, "cards").filter((card) => card.key.startsWith("limit:")),
     question: () => rows(view, "cards").find((card) => card.kind === "ask")!.id,
     check: () => invariants(view, log),
@@ -143,6 +146,56 @@ test("an answer goes on in the session of the agent that asked while that one is
   const anew = [held.claim(), held.claim()].find((job) => job?.context.events[0].type === "card.answered");
   assert.deepEqual([anew?.agent.id, anew?.session], ["a3", null], "a2 is held too: the next one free starts anew");
   held.check();
+});
+
+test("a session goes on only with the agent that has it", () => {
+  /** a2, standing in while a1 is held, sets a review in its session T; a1 is back and starts on the same matter. */
+  const reviewing = () => {
+    const it = hub({ a1: "a2" });
+    it.message("#1");
+    let job = it.claim();
+    it.act("finish", job.run, job.token, it.limited(60));
+    job = it.claim();
+    const later = [{ key: "k", at: it.at(75), about: "再看一眼" }];
+    it.act("finish", job.run, job.token, { outcome: "done", session: "T", later });
+    it.pass(61);
+    it.act("tick");
+    it.message("#1");
+    job = it.claim();
+    assert.equal(job.agent.id, "a1");
+    return { it, job };
+  };
+  // The review comes due while a1's round waits to try again in its own session S.
+  const waiting = reviewing();
+  waiting.it.act("started", waiting.job.run, waiting.job.token, { session: "S" });
+  waiting.it.act("finish", waiting.job.run, waiting.job.token, { outcome: "failed", error: "超时", session: "S" });
+  waiting.it.pass(15);
+  waiting.it.act("tick");
+  const again = waiting.it.claim();
+  assert.deepEqual([again?.agent.id, again?.session], ["a1", "S"], "the round stays a1's, in its own session");
+  waiting.it.check();
+  // It comes due while a1's round runs, and that round breaks before it has a session.
+  const running = reviewing();
+  running.it.pass(15);
+  running.it.act("tick");
+  running.it.act("finish", running.job.run, running.job.token, { outcome: "failed", error: "启动不了" });
+  running.it.pass(6);
+  running.it.act("tick");
+  const merged = running.it.claim();
+  assert.deepEqual([merged?.agent.id, merged?.session], ["a2", "T"], "T goes on with a2, whose it is");
+  running.it.check();
+});
+
+test("a fallback written while an agent is held takes at once the work put off to its reset", () => {
+  const it = hub({});
+  it.message("#1");
+  const job = it.claim();
+  it.act("finish", job.run, job.token, it.limited(3 * 24 * 60));
+  assert.equal(it.claim(), null, "put off to the reset");
+  it.act("rules", parseRules(rulesWith({ a1: "a2" }), 0, "UTC"));
+  const taken = it.claim();
+  assert.deepEqual([taken?.run, taken?.agent.id], [job.run, "a2"]);
+  it.check();
 });
 
 test("a fallback has to be another registered agent", () => {
