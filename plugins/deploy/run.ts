@@ -96,7 +96,8 @@ async function prepare(
     if (config.busy) busy = await execute(config.busy, args, tree.cwd);
   }
   requireWorktreeHead(branch, sha);
-  // Open cards carry neither their key nor their about. Match our title AND the full SHA on the first line.
+  // Open cards carry neither their key nor their about. Match our title AND the full SHA on the first line,
+  // so the "版本号：" line below must stay first.
   const resolve = [];
   let duplicate = false;
   for (const old of context.open ?? []) {
@@ -111,7 +112,7 @@ async function prepare(
     "版本号：" + sha,
     why,
     fit(scope.description, 1500),
-    "上线前试装：" + (preflight ? "通过（只试了打包和检查，线上没动）" : "这个项目没设试装"),
+    "上线前试装：" + (preflight ? "通过" : "这个项目没设试装"),
     "批准后会打断的工作：" +
       (busy ? (busy.ok ? "" : "没查成\n") + lastLines(busy.output, 10, 440) : "这个项目没设，查不了"),
     "出了问题能退回旧版吗：" + rollback(config),
