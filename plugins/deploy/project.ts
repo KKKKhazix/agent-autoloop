@@ -115,7 +115,7 @@ export function requireWorktreeHead(branch: string, sha: string) {
 // Resolve existing symlinks even when the per-project directory has not been created yet.
 function physicalPath(path: string): string {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch (error) {
     const parent = dirname(path);
     if ((error as NodeJS.ErrnoException).code !== "ENOENT" || parent === path) throw error;
@@ -125,7 +125,7 @@ function physicalPath(path: string): string {
 
 export function cleanTree(folder: string, sha: string) {
   const root = physicalPath(resolve(folder));
-  const inside = relative(realpathSync(repo("rev-parse", "--show-toplevel")), root);
+  const inside = relative(realpathSync.native(repo("rev-parse", "--show-toplevel")), root);
   if (!isAbsolute(inside) && inside !== ".." && !inside.startsWith(".." + sep))
     throw new Refusal("部署副本要放在项目仓库外，请调整中台数据目录");
   mkdirSync(root, { recursive: true });

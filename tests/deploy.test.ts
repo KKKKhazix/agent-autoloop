@@ -13,7 +13,7 @@ import { adapterFor } from "../worker/agents.ts";
 import { readMessage, resultFrom } from "../worker/contract.ts";
 
 async function project(t: TestContext, config: Record<string, unknown> = {}, change = "app.js") {
-  const folder = realpathSync(mkdtempSync(join(tmpdir(), "autoloop-deploy-")));
+  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "autoloop-deploy-")));
   t.after(() => rmSync(folder, { recursive: true, force: true }));
   const cwd = join(folder, "project");
   mkdirSync(join(cwd, "ops"), { recursive: true });
