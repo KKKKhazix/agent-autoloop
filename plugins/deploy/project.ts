@@ -135,7 +135,12 @@ export function cleanTree(folder: string, sha: string) {
     cwd,
     [Symbol.dispose]() {
       // Remove this checkout and its Git registration together. A global prune would affect unrelated trees.
-      repo("worktree", "remove", "--force", cwd);
+      // A leftover copy must not turn a finished deployment into a failure or a redispatch.
+      try {
+        repo("worktree", "remove", "--force", cwd);
+      } catch (error) {
+        console.error("部署副本没删掉：" + cwd + "：" + (error as Error).message);
+      }
     },
   };
 }

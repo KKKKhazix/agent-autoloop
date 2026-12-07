@@ -61,7 +61,8 @@ function approved(answer: Context["answers"][number]): About | undefined {
       (!a.feature || validFeature(a.feature)) &&
       Number.isSafeInteger(answer.card) &&
       answer.card > 0 &&
-      (!answer.title || answer.title === titleOf(a.project, a.sha))
+      answer.title === titleOf(a.project, a.sha) &&
+      answer.options?.[0] === "批准部署 " + a.sha.slice(0, 8)
     )
       return a;
   } catch {
@@ -162,7 +163,7 @@ async function verify(
     ...(failed.length ? ["没过的检查：" + fit(failed.join("、"), 400)] : []),
     "回滚：" + rollback(config),
     existsSync(log) ? "报告文件：" + log : "尚无部署日志：" + log,
-    fit(checks.join("\n") || "未配置额外检查", 2000),
+    fit(checks.join("\n") || (untouched ? "生产没动，没跑验活" : "未配置额外检查"), 2000),
   ].join("\n");
   if (repeated) return notice("这张卡已经执行过，请核实线上", info + "\n交主控处理");
   if (untouched) return notice("没部署，生产还是 " + live, info);

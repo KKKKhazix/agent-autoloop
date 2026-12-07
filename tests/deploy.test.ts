@@ -335,6 +335,12 @@ test("a ledger entry takes precedence even when live already equals the target",
   assert.match(r.said, /这张卡已经执行过，请核实线上/);
   assert.equal(readFileSync(p.calls, "utf8").trim().split("\n").length, 1);
 });
+test("a copy that cannot be removed does not change a successful result", async (t) => {
+  const p = await project(t, { checks: [[process.execPath, "-e", "require('fs').rmSync('.git')"]] });
+  const r = p.answer(p.round().ask![0]);
+  assert.equal(r.notice![0].fyi, true);
+  assert.match(r.said, /三层验活通过/);
+});
 test("a failed deploy completes the round with an actionable notice", async (t) => {
   const p = await project(t, { deploy: [process.execPath, "-e", "console.error('deployment broke');process.exit(1)"] });
   const r = p.answer(p.round().ask![0]);
