@@ -184,6 +184,16 @@ test("a session goes on only with the agent that has it", () => {
   const merged = running.it.claim();
   assert.deepEqual([merged?.agent.id, merged?.session], ["a2", "T"], "T goes on with a2, whose it is");
   running.it.check();
+  // The same, but the round's session S comes in only with its failure, as from an agent that says it only at the end.
+  const late = reviewing();
+  late.it.pass(15);
+  late.it.act("tick");
+  late.it.act("finish", late.job.run, late.job.token, { outcome: "failed", error: "超时", session: "S" });
+  late.it.pass(6);
+  late.it.act("tick");
+  const own = late.it.claim();
+  assert.deepEqual([own?.agent.id, own?.session], ["a1", "S"], "S is a1's, and the round goes on in it");
+  late.it.check();
 });
 
 test("a fallback written while an agent is held takes at once the work put off to its reset", () => {

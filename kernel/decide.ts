@@ -462,6 +462,8 @@ function retryLater(draft: Draft, run: Row, result: Result) {
   }
   put(draft, "runs", id, { state: "queued", not_before: iso(notBefore), ...failure });
   const waiting = rows(draft.view, "runs", { rule: run.rule, lane: run.lane, state: "queued" });
+  // As kept by finish: the session can come in only with the result, after the row given here was read.
+  const own = draft.view.get("runs", id)!.session;
   for (const other of waiting.filter((other) => other.id !== id)) {
     for (const link of rows(draft.view, "run_events", { run_id: other.id })) {
       put(draft, "run_events", `${id}:${link.event_id}`, { run_id: id, event_id: link.event_id });
@@ -469,7 +471,7 @@ function retryLater(draft: Draft, run: Row, result: Result) {
     }
     set(draft, "runs", other.id, null);
     // A session goes with the agent that has it, and this round's own comes first.
-    if (other.resume && !run.session) put(draft, "runs", id, { resume: other.resume, agent: other.agent });
+    if (other.resume && !own) put(draft, "runs", id, { resume: other.resume, agent: other.agent });
   }
   if (!handedOn && !result.notice?.some((notice) => !notice.fyi) && attempts === 3) {
     const clock = { timeZone: draft.rules.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
