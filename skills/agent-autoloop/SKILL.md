@@ -227,6 +227,48 @@ gh api repos/owner/app/statuses/<完整提交编号> -f context=delivery-agent/<
 
 健康接口返回的版本必须能提取到 Git 提交，并且业务字段满足 `require`。普通运行只允许 HTTPS；`--test-local-health` 和 Action 的 `test-local-health: 'true'` 仅用于明确的本机测试，额外允许 `http://127.0.0.1`。这不让 GitHub 托管 runner 访问你的电脑。
 
+## 部署审批
+
+**接一个新项目**
+
+1. 主控先看项目现在怎么部署、怎么看线上版本、怎么验活，再起草 `ops/deploy.json`，跟代码一样审查后提交。中台不自动生成或修改这份配置。以后由改代码的人随代码一起改，审批卡会标红「这次连部署方式也改了」。
+2. 主控把规则草稿给本人看。`agents` 写哪台电脑接单、`use: "deploy"` 和目标分支。`rules` 写来源 `deploy`、类型 `deploy.<项目>.requested`、项目目录 `cwd` 和收卡通道 `channels`。所有项目共用一把 `deploy` 来源密钥。本人点头后，先运行 `agent-autoloop check <规则草稿>`，通过再换上。
+3. 第一次上线，本人在飞书核对审批卡上插件查到的分支、目标提交、生产版本、改动、预检和回滚说明，确认后再点「批准部署」。
+
+例如，商店项目可以这样写 `ops/deploy.json`：
+
+```json
+{
+  "preflight": ["node", "ops/preflight.mjs"],
+  "deploy": ["node", "ops/deploy.mjs", "{sha}"],
+  "live": { "file": "/srv/shop-live/REVISION" },
+  "checks": [["node", "ops/verify.mjs", "{sha}", "{since}", "{feature}"]],
+  "busy": ["node", "ops/list-running-jobs.mjs"],
+  "rollback": null,
+  "feature": true,
+  "internal": ["notes/**"]
+}
+```
+
+把路径换成项目自己的。这个例子让部署脚本接收完整提交号，验活脚本还会收到部署开始时间和申请人写的特征串。`busy` 列出部署可能打断的工作。`rollback` 可以填人工回滚说明，填 `null` 时审批卡会提醒「本项目不能回滚，确认无误再批」。
+
+对应的规则草稿如下。把接单电脑、项目目录和飞书本人的 Open ID 换成实际值。
+
+```json
+{
+  "sources": { "deploy": { "name": "部署申请" } },
+  "agents": {
+    "deploy-shop": { "name": "商店部署", "worker": "prod", "use": "deploy", "command": ["--branch", "main"] }
+  },
+  "channels": { "feishu": { "name": "飞书", "answerers": ["ou_本人的_open_id"] } },
+  "rules": [
+    { "name": "商店部署审批", "when": { "source": "deploy", "types": ["deploy.shop.requested"] }, "to": "deploy-shop", "cwd": "/srv/shop", "channels": ["feishu"], "prompt": "核对并审批商店部署" }
+  ]
+}
+```
+
+在已配置 `deploy` 来源的机器上提交申请，例如 `agent-autoloop emit deploy.shop.requested --summary "上线商品筛选" --detail "feature: 商品筛选"`。收到「部署异常」时按卡片上的报告路径查完整输出，交主控处理。验活通过后，主控还要核验界面操作和这次申请的业务结果。详见[部署插件协议](../../docs/protocol.md#部署插件)。
+
 ## MCP 与密钥撤销
 
 MCP 客户端的启动程序填 `node`，参数为本机引擎绝对路径 `bin/agent-autoloop.ts`、`mcp`，环境里传 `AGENT_AUTOLOOP_HOME`。支持 stdio 2025-11-25 版，使用本机 `config.json` 已有密钥，不把密钥写进客户端参数。工具按已有身份显示；不自动创建权限。

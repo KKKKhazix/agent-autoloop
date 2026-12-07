@@ -156,6 +156,13 @@ Agent 结束了这一轮，问了你一个问题。它现在不占进程、不�
 | **Agent**：谁来干活 | [Claude Code](plugins/claude/agent.ts)、[Codex](plugins/codex/agent.ts)、[ACP](plugins/acp/agent.ts)、[DeepSeek Harness](plugins/dsh/agent.ts)、[ZCode](plugins/zcode/agent.ts)、[通用命令](plugins/command/agent.ts) | [说明](skills/agent-autoloop/SKILL.md#接一个-agent) |
 | **通道**：去哪找你拍板 | [桌面通知](plugins/desktop/channel.ts)（默认开启）、[飞书](plugins/feishu/channel.ts)、[钉钉 / 企微 / Slack / Discord](plugins/webhook/templates.ts) | [说明](skills/agent-autoloop/SKILL.md#接一个通道) |
 | **交付**：把 CI/CD 也做成插件 | [`delivery`](plugins/delivery/delivery.ts) | [说明](skills/agent-autoloop/SKILL.md#交付流水线) |
+| **部署审批**：看过线上差异再批准某次提交 | [`deploy`](plugins/deploy/agent.ts) | [配置示例](skills/agent-autoloop/SKILL.md#部署审批) |
+
+例如，给 Agent `deploy-shop` 配 `"use": "deploy", "command": ["--branch", "main"]`，在 `rules` 中加下面这条规则。收到申请后，卡片会列出从生产版本到目标提交的改动。点「批准部署」后按项目仓库中该提交的 `ops/deploy.json` 执行并报告验活结果。
+
+```json
+{ "name": "商店部署审批", "when": { "source": "deploy", "types": ["deploy.shop.requested"] }, "to": "deploy-shop", "cwd": "/srv/shop", "channels": ["feishu"], "prompt": "核对并审批商店部署" }
+```
 
 **实测情况：** Claude Code、Codex 和 ACP（官方 Codex ACP 适配器）跑通了多轮问答和跨进程会话续接；ZCode 跑通了提问、回答后接回原会话；[Agentica](https://github.com/shibing624/agentica) 1.6.1 用 `use: "acp"` 跑通了多轮问答和跨进程会话续接；飞书跑通了发送、按钮回调和卡片更新；四种 Webhook 模板只在本地模拟服务上验证过，GitLab Webhook 按官方文档的格式测试，没连过真实 GitLab。这些文字通道靠回答链接拍板，要把 `hub.publicUrl` 配成手机或电脑能打开的地址。
 

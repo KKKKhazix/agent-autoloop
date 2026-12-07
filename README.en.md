@@ -158,6 +158,13 @@ Built-in plugins ship with the program and are enabled through configuration. Us
 | **Agents**: who does the work | [Claude Code](plugins/claude/agent.ts), [Codex](plugins/codex/agent.ts), [ACP](plugins/acp/agent.ts), [DeepSeek Harness](plugins/dsh/agent.ts), [ZCode](plugins/zcode/agent.ts), [generic command](plugins/command/agent.ts) | [Guide](skills/agent-autoloop/SKILL.md#接一个-agent) |
 | **Channels**: how cards reach you | [Desktop notifications](plugins/desktop/channel.ts) (on by default), [Feishu](plugins/feishu/channel.ts), [DingTalk / WeCom / Slack / Discord](plugins/webhook/templates.ts) | [Guide](skills/agent-autoloop/SKILL.md#接一个通道) |
 | **Delivery**: CI/CD as a plugin | [`delivery`](plugins/delivery/delivery.ts) | [Guide](skills/agent-autoloop/SKILL.md#交付流水线) |
+| **Deployment approval** | [`deploy`](plugins/deploy/agent.ts) | [Configuration example](skills/agent-autoloop/SKILL.md#部署审批) |
+
+For example, set `"use": "deploy", "command": ["--branch", "main"]` on the `deploy-shop` agent and add this rule. The card shows what changed since the live release. Approving the displayed commit runs the commands from its `ops/deploy.json` and reports the live version and check results.
+
+```json
+{ "name": "Shop deployment", "when": { "source": "deploy", "types": ["deploy.shop.requested"] }, "to": "deploy-shop", "cwd": "/srv/shop", "channels": ["feishu"], "prompt": "Review the shop deployment" }
+```
 
 **What has been tested:** Claude Code, Codex, and ACP (with the official Codex ACP adapter) have run multi-turn Q&A and session resumption across processes. ZCode has run a question, an answer, and the resumed session. [Agentica](https://github.com/shibing624/agentica) 1.6.1 has run multi-turn Q&A and cross-process session resumption over `use: "acp"`. Feishu has run real delivery, button callbacks, and card updates. The four webhook templates have only been checked against local mock servers, and the GitLab webhook against the payloads in its docs, not a real GitLab. These text channels answer through a link, so `hub.publicUrl` must be reachable from your phone or computer.
 
