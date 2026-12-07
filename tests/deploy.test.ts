@@ -154,7 +154,7 @@ test("project internal globs also skip plain files", async (t) => {
 test("a live prefix identifies an already deployed release", async (t) => {
   const p = await project(t);
   writeFileSync(p.marker, p.sha.slice(0, 7));
-  assert.match(p.round().said, /生产已是这个版本/);
+  assert.match(p.round().said, /线上已经是这个版本/);
 });
 test("an unpublished branch is refused after fetching its remote", async (t) => {
   const p = await project(t);
@@ -218,7 +218,7 @@ test("the approval facts identify the shared rule directory", async (t) => {
     p
       .round()
       .ask![0].text.split("\n")
-      .includes("目录：" + p.cwd),
+      .includes("项目文件夹：" + p.cwd),
   );
 });
 test("refusing a checkout inside the shared repository leaves its directory untouched", async (t) => {
@@ -260,7 +260,7 @@ test("approving after the worktree HEAD changes invalidates the card before depl
 });
 test("a committed change to the deployment method is highlighted", async (t) => {
   const p = await project(t, {}, "ops/go.cjs");
-  assert.match(p.round().ask![0].text, /这次连部署方式也改了/);
+  assert.match(p.round().ask![0].text, /这次连「怎么部署」的设置本身也改了/);
 });
 test("failed preflight gives its output without an approval button", async (t) => {
   const p = await project(t, {
@@ -293,7 +293,7 @@ test("approval runs once with literal arguments and saves the command output", a
   const a = p.round({ events: [{ ...p.event, detail: "feature: " + feature }] }).ask![0];
   const r = p.answer(a);
   assert.equal(r.notice![0].fyi, true);
-  assert.match(r.said, /三层验活通过/);
+  assert.match(r.said, /上线后检查都通过/);
   const [since, arg] = JSON.parse(readFileSync(p.calls, "utf8"));
   assert.ok(Number.isFinite(Date.parse(since)));
   assert.equal(arg, feature);
@@ -339,13 +339,13 @@ test("a copy that cannot be removed does not change a successful result", async 
   const p = await project(t, { checks: [[process.execPath, "-e", "require('fs').rmSync('.git')"]] });
   const r = p.answer(p.round().ask![0]);
   assert.equal(r.notice![0].fyi, true);
-  assert.match(r.said, /三层验活通过/);
+  assert.match(r.said, /上线后检查都通过/);
 });
 test("a failed deploy completes the round with an actionable notice", async (t) => {
   const p = await project(t, { deploy: [process.execPath, "-e", "console.error('deployment broke');process.exit(1)"] });
   const r = p.answer(p.round().ask![0]);
   assert.ok(!r.notice![0].fyi);
-  assert.match(r.said, /没部署，生产还是/);
+  assert.match(r.said, /没装上，线上还是/);
   assert.match(r.notice![0].text, /deployment broke/);
 });
 test("a deploy that stopped before install is not escalated by checks that need the new version", async (t) => {
@@ -354,7 +354,7 @@ test("a deploy that stopped before install is not escalated by checks that need 
     checks: [[process.execPath, "-e", "process.exit(1)"]],
   });
   const r = p.answer(p.round().ask![0]);
-  assert.match(r.said, /没部署，生产还是/);
+  assert.match(r.said, /没装上，线上还是/);
   assert.doesNotMatch(r.said, /部署异常/);
 });
 test("failure to read live after invoking deploy is actionable", async (t) => {
@@ -363,7 +363,7 @@ test("failure to read live after invoking deploy is actionable", async (t) => {
   p.commit("remove marker");
   const r = p.answer(p.round().ask![0]);
   assert.match(r.notice![0].title, /部署异常/);
-  assert.match(r.notice![0].text, /交主控处理/);
+  assert.match(r.notice![0].text, /需要有人接手处理/);
 });
 test("a failed post-deployment check reports an anomaly", async (t) => {
   const p = await project(t, { checks: [[process.execPath, "-e", "console.error('unhealthy');process.exit(1)"]] });

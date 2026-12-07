@@ -40,7 +40,7 @@ function notice(title: string, text = title, fyi = false) {
 }
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const rollback = (config: Config) =>
-  config.rollback === null ? "**本项目不能回滚，确认无误再批**" : fit(config.rollback, 500);
+  config.rollback === null ? "**不能，装上就退不回去，确认无误再批**" : fit(config.rollback, 500);
 const validFeature = (value: string) =>
   !!value && !value.startsWith("-") && [...value].length <= 80 && !/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(value);
 
@@ -82,7 +82,7 @@ async function prepare(
   const { config, pushed } = state;
   if (config.feature && !validFeature(feature)) throw new Refusal("特征串不合格");
   const why = reason ? "原审批作废：" + reason + "。" : "";
-  if (isLive(live, sha)) return notice(why + "生产已是这个版本", sha, true);
+  if (isLive(live, sha)) return notice(why + "线上已经是这个版本，不用部署", sha, true);
   const scope = inspect(sha, live, config);
   if (scope.docsOnly) return notice(why + "只改文档，不用部署", scope.description, true);
   const args = { sha, feature, since: new Date().toISOString() };
@@ -91,7 +91,7 @@ async function prepare(
     using tree = cleanTree(folder, sha);
     if (config.preflight) {
       preflight = await execute(config.preflight, args, tree.cwd);
-      if (!preflight.ok) return notice(why + "部署预检没通过", lastLines(preflight.output, 20, 3900));
+      if (!preflight.ok) return notice(why + "上线前试装没通过", lastLines(preflight.output, 20, 3900));
     }
     if (config.busy) busy = await execute(config.busy, args, tree.cwd);
   }
@@ -100,7 +100,7 @@ async function prepare(
   const resolve = [];
   let duplicate = false;
   for (const old of context.open ?? []) {
-    const found = /^提交：([a-f0-9]{40}|[a-f0-9]{64})\n/.exec(old.text)?.[1];
+    const found = /^版本号：([a-f0-9]{40}|[a-f0-9]{64})\n/.exec(old.text)?.[1];
     if (!found || old.title !== titleOf(project, found)) continue;
     if (found === sha) duplicate = true;
     else resolve.push({ card: old.card, reason: "被 " + sha.slice(0, 8) + " 取代" });
@@ -108,16 +108,19 @@ async function prepare(
   const retire = resolve.length ? { resolve: resolve.slice(0, 50) } : {};
   if (duplicate) return receipt(why + "已有待批卡", retire);
   const text = [
-    "提交：" + sha,
+    "版本号：" + sha,
     why,
-    "目录：" + fit(process.cwd(), 300),
-    "分支：" + fit(branch, 200) + "；" + (pushed ? "已推送" : "没配远端"),
-    "生产现在：" + (live ?? "生产版本读不到"),
-    "特征串：" + (feature || "无"),
     fit(scope.description, 1500),
-    "预检：" + (preflight ? "通过\n" + lastLines(preflight.output, 4, 240) : "未配置"),
-    "会打断什么：" + (busy ? (busy.ok ? "" : "查询失败\n") + lastLines(busy.output, 10, 440) : "未配置占用查询"),
-    "回滚：" + rollback(config),
+    "上线前试装：" + (preflight ? "通过（只试了打包和检查，线上没动）" : "这个项目没设试装"),
+    "批准后会打断的工作：" +
+      (busy ? (busy.ok ? "" : "没查成\n") + lastLines(busy.output, 10, 440) : "这个项目没设，查不了"),
+    "出了问题能退回旧版吗：" + rollback(config),
+    "\n核对信息",
+    "线上现在的版本：" + (live ?? "读不到"),
+    "代码来源：" + fit(branch, 200) + " 分支，" + (pushed ? "已同步到远端仓库" : "这个仓库没有远端"),
+    "装好后核对用的标记：" + (feature || "无"),
+    ...(preflight ? ["试装输出最后几行：\n" + lastLines(preflight.output, 4, 240)] : []),
+    "项目文件夹：" + fit(process.cwd(), 300),
     "\n申请人说明\n" + fit(notes.replaceAll("```", "'''"), 700),
   ]
     .filter(Boolean)
@@ -154,23 +157,23 @@ async function verify(
   for (const [index, command] of untouched ? [] : config.checks.entries()) {
     const check = await execute(command, args, cwd);
     if (!check.ok) failed.push(index + 1);
-    checks.push(`检查 ${index + 1} ${check.ok ? "通过" : "失败"}：${lastLines(check.output, 4, 240)}`);
+    checks.push(`第 ${index + 1} 项检查${check.ok ? "通过" : "没通过"}：${lastLines(check.output, 4, 240)}`);
   }
   const info = [
-    "生产现在：" + (live ?? "读不到"),
-    ...(!isLive(live, args.sha) ? ["期望提交：" + args.sha] : []),
-    ...(deployment && !deployment.ok ? ["部署命令失败：" + lastLines(deployment.output, 8, 700)] : []),
-    ...(failed.length ? ["没过的检查：" + fit(failed.join("、"), 400)] : []),
-    "回滚：" + rollback(config),
-    existsSync(log) ? "报告文件：" + log : "尚无部署日志：" + log,
-    fit(checks.join("\n") || (untouched ? "生产没动，没跑验活" : "未配置额外检查"), 2000),
+    "线上现在的版本：" + (live ?? "读不到"),
+    ...(!isLive(live, args.sha) ? ["本该装上的版本：" + args.sha] : []),
+    ...(deployment && !deployment.ok ? ["部署没跑成，最后几行输出：" + lastLines(deployment.output, 8, 700)] : []),
+    ...(failed.length ? ["没通过的检查：第 " + fit(failed.join("、"), 400) + " 项"] : []),
+    "出了问题能退回旧版吗：" + rollback(config),
+    existsSync(log) ? "完整记录：" + log : "还没有部署记录：" + log,
+    fit(checks.join("\n") || (untouched ? "线上没动，所以没做上线后检查" : "这个项目没设上线后检查"), 2000),
   ].join("\n");
-  if (repeated) return notice("这张卡已经执行过，请核实线上", info + "\n交主控处理");
-  if (untouched) return notice("没部署，生产还是 " + live, info);
+  if (repeated) return notice("这张卡已经执行过，请核实线上", info + "\n需要有人接手处理");
+  if (untouched) return notice("没装上，线上还是 " + live, info);
   if (!isLive(live, args.sha) || failed.length || (deployment && !deployment.ok))
-    return notice("部署异常", info + "\n交主控处理");
-  const title = deployment ? "已部署 " + args.sha.slice(0, 8) + "，三层验活通过" : "生产已是这个版本，验活通过";
-  return notice(title, info + "\n界面可操作性和这张卡的业务验收没验，由主控收尾", true);
+    return notice("部署异常", info + "\n需要有人接手处理");
+  const title = deployment ? "已上线 " + args.sha.slice(0, 8) + "，上线后检查都通过" : "线上已是这个版本，检查通过";
+  return notice(title, info + "\n页面能不能正常用、这次改的功能对不对，还要人看一眼", true);
 }
 
 async function run(branch: string, context: Context) {
@@ -202,7 +205,7 @@ async function run(branch: string, context: Context) {
       using tree = cleanTree(folder, a.sha);
       return await verify(config, { sha: a.sha, feature: a.feature, since }, a.live, log, tree.cwd, undefined, true);
     } catch (error) {
-      return notice("这张卡已经执行过，请核实线上", message(error) + "\n报告文件：" + log + "，交主控处理");
+      return notice("这张卡已经执行过，请核实线上", message(error) + "\n完整记录：" + log + "，需要有人接手处理");
     }
   }
   if (old && existsSync(ledger)) return replay(old);
@@ -220,7 +223,7 @@ async function run(branch: string, context: Context) {
       else if (old.project !== project || old.branch !== branch) reason = "项目或分支变了";
       else if (old.configSha !== configSha) reason = "部署配置变了";
       else if (old.feature !== feature) reason = "特征串变了";
-      else if (!sameLive(old.live, live) && !isLive(live, sha)) reason = "生产版本变了";
+      else if (!sameLive(old.live, live) && !isLive(live, sha)) reason = "线上的版本变了";
     }
     if (!old || reason) return await prepare(context, about, state, join(home, "deploy", project), notes, reason);
     let started = false;
@@ -247,7 +250,7 @@ async function run(branch: string, context: Context) {
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "EEXIST") return await replay(old);
         if (existsSync(ledger))
-          return notice("部署异常，交主控处理", "落账时出错：" + message(error) + "\n报告文件：" + log);
+          return notice("部署异常，需要有人接手处理", "记下开工时出错：" + message(error) + "\n完整记录：" + log);
         throw error;
       }
       const result = await execute(config.deploy, args, tree.cwd, { project, log });
@@ -255,8 +258,8 @@ async function run(branch: string, context: Context) {
     } catch (error) {
       if (!started && !existsSync(ledger)) throw error;
       return notice(
-        "部署异常，交主控处理",
-        `生产现在：${(await liveVersion(config)) ?? "读不到"}\n原因：${message(error)}\n报告文件：${log}\n回滚：${rollback(config)}`,
+        "部署异常，需要有人接手处理",
+        `线上现在的版本：${(await liveVersion(config)) ?? "读不到"}\n原因：${message(error)}\n完整记录：${log}\n出了问题能退回旧版吗：${rollback(config)}`,
       );
     }
   } catch (error) {

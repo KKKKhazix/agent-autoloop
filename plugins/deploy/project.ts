@@ -253,13 +253,13 @@ function ancestor(live: string, sha: string) {
 }
 
 export function inspect(sha: string, live: string | null, config: Config) {
-  const date = `提交时间：${repo("show", "-s", "--format=%cI", sha)}`;
+  const date = `这版代码写于：${repo("show", "-s", "--format=%cd", "--date=format:%Y-%m-%d %H:%M", sha)}`;
   const base = live && ancestor(live, sha);
   if (!base)
     return {
       docsOnly: false,
 
-      description: `${date}\n🔴 ${live ? "生产版本不在这条分支上" : "生产版本读不到"}，无法列出这次的改动。`,
+      description: `${date}\n🔴 ${live ? "线上的版本不在这条分支上" : "读不到线上的版本"}，列不出这次改了什么。`,
     };
   const range = `${base}..${sha}`;
   const changed = repo("diff", "--name-only", "--no-renames", "--no-ext-diff", "--no-textconv", "-z", base, sha, "--")
@@ -278,12 +278,12 @@ export function inspect(sha: string, live: string | null, config: Config) {
   const docsOnly = !releaseRequired(process.cwd(), base, sha, ["**/*.md", "docs/**", ...config.internal]);
   const description = [
     date,
-    ...(methodChanged ? ["🔴 **这次连部署方式也改了**"] : []),
-    `改动文件数：${Array.from(counts, ([dir, n]) => `${dir} ${n}`)
+    ...(methodChanged ? ["🔴 **这次连「怎么部署」的设置本身也改了，请多看一眼**"] : []),
+    `改到的文件夹（后面是文件数）：${Array.from(counts, ([dir, n]) => `${dir} ${n}`)
       .join("、")
       .slice(0, 500)}`,
-    `带上去的提交（共 ${repo("rev-list", "--count", range)} 条）：`,
-    ...titles,
+    `这次带上去的改动（共 ${repo("rev-list", "--count", range)} 条，最多列 15 条）：`,
+    ...titles.map((title) => "· " + title),
   ].join("\n");
   return { docsOnly, description };
 }
