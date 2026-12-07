@@ -342,6 +342,15 @@ test("a failed deploy completes the round with an actionable notice", async (t) 
   assert.match(r.said, /没部署，生产还是/);
   assert.match(r.notice![0].text, /deployment broke/);
 });
+test("a deploy that stopped before install is not escalated by checks that need the new version", async (t) => {
+  const p = await project(t, {
+    deploy: [process.execPath, "-e", "console.error('build broke');process.exit(1)"],
+    checks: [[process.execPath, "-e", "process.exit(1)"]],
+  });
+  const r = p.answer(p.round().ask![0]);
+  assert.match(r.said, /没部署，生产还是/);
+  assert.doesNotMatch(r.said, /部署异常/);
+});
 test("failure to read live after invoking deploy is actionable", async (t) => {
   const p = await project(t);
   p.write("ops/go.cjs", "require('node:fs').unlinkSync(process.argv[3])");

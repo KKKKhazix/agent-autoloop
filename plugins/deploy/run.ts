@@ -146,9 +146,11 @@ async function verify(
   repeated = false,
 ) {
   const live = await liveVersion(config);
+  // Checks expect the new version; when the deploy stopped before touching production, their failures are noise.
+  const untouched = !!deployment && !deployment.ok && !!live && sameLive(live, before);
   const checks = [];
   const failed = [];
-  for (const [index, command] of config.checks.entries()) {
+  for (const [index, command] of untouched ? [] : config.checks.entries()) {
     const check = await execute(command, args, cwd);
     if (!check.ok) failed.push(index + 1);
     checks.push(`检查 ${index + 1} ${check.ok ? "通过" : "失败"}：${lastLines(check.output, 4, 240)}`);
@@ -163,8 +165,7 @@ async function verify(
     fit(checks.join("\n") || "未配置额外检查", 2000),
   ].join("\n");
   if (repeated) return notice("这张卡已经执行过，请核实线上", info + "\n交主控处理");
-  if (deployment && !deployment.ok && live && sameLive(live, before) && !failed.length)
-    return notice("没部署，生产还是 " + live, info);
+  if (untouched) return notice("没部署，生产还是 " + live, info);
   if (!isLive(live, args.sha) || failed.length || (deployment && !deployment.ok))
     return notice("部署异常", info + "\n交主控处理");
   const title = deployment ? "已部署 " + args.sha.slice(0, 8) + "，三层验活通过" : "生产已是这个版本，验活通过";
