@@ -11,7 +11,7 @@ description: 配置 Agent 自动化中台：加规则、接新的事件插件、
 
 `agent-autoloop status` 列出谁在线、等用户什么、在做什么、做过什么，还有按完成时间统计的今天和最近 7 天的轮数、Token 和费用（Token 含缓存，写出其中缓存占多少；同一轮重试的已报用量相加，没上报的轮数会写出来）。终端里它带颜色，接管道、被 Agent 调用或设了 `NO_COLOR` 时是纯文本。`agent-autoloop status --json` 输出 `/v1/state` 的原样结构，给脚本和看板用。`agent-autoloop answer <卡片> <序号>` 回答，`agent-autoloop resolve <卡片> <结果>` 结案，`agent-autoloop stop <第几轮>` 停掉一轮：在跑的等整个进程组退出才报告已停；已经没有回音（`status` 里写着不确定）的一轮直接结束，不再收它后来交的结果。
 
-用户说 Agent 额度用完了、中台还在一轮轮派活时：内置的 Claude Code 插件已经会报恢复时间，中台到那时前不派活给这个 Agent，排着的事件到点自动接着做，不用暂停规则或调小 `parallel`；`status` 在这个 Agent 后面写着几点恢复。想提前试，对用它的一条规则 `agent-autoloop run`，跑通就恢复派活。别的 CLI 要有这个行为，在它的插件 `read` 里返回 `limitedUntil`（见 `docs/plugins.md`）。
+用户说 Agent 额度用完了、中台还在一轮轮派活时：内置的 Claude Code、Codex 插件已经会报恢复时间，中台到那时前不派活给这个 Agent，排着的事件到点自动接着做，不用暂停规则或调小 `parallel`；`status` 在这个 Agent 后面写着几点恢复。想提前试，对用它的一条规则 `agent-autoloop run`，跑通就恢复派活。别的 CLI 要有这个行为，在它的插件 `read` 里返回 `limitedUntil`（见 `docs/plugins.md`）。
 
 用户想额度用完就换别的 Agent 接着干（比如 Claude Code 用完换 Codex），在 `agents` 里给它写 `"fallback": "<另一个 Agent>"`，替补还可以再写自己的替补。只有插件报了恢复时间的 Agent 才会换（内置的 Claude Code 插件会报，别的 CLI 见上一段）；替补用它自己的 `access`、模型和程序干活。受限期间活交给第一个没受限的，碰到上限的那一轮马上转过去，不等重试间隔（这一次照常算一次没跑成）；都受限时排着等最先恢复的那个；原来那个恢复后新活回到它。换了 Agent 就开新会话，替补从头核对做到哪了；回答、复查这些接着原会话做的，原来那个 Agent 没受限就留在它那里；`resume` 规则的新一轮跟着规则写的 Agent 走。受限期间才写上替补的，排着等恢复的活马上交给替补。写了替补时，手动运行也先交给没受限的，全都受限才拿原来那个试。替补放在同一台接单电脑上，`cwd` 才对得上。
 
@@ -84,7 +84,7 @@ Windows 的 `cwd` 可写 `C:/code/project`、JSON 转义后的 `C:\\code\\projec
 
 一轮最长跑多久写 `timeout`，单位是分钟，默认 180。
 
-ACP 用 `use: "acp"` 和 `command: ["ACP 服务程序"]`，比如 Gemini CLI 是 `["gemini", "--acp"]`、OpenCode 是 `["opencode", "acp"]`，支持 v1 的会话新建、恢复、文字与一次性权限请求；先在该 Agent 自己的 CLI 登录。`access` 只管 Agent 主动来问的操作，规范允许它不询问就执行，要限制得用它自己的模式（比如 `command` 里写 `env INITIAL_AGENT_MODE=read-only …`）；`model`、`effort`、`tier` 不生效，要在 Agent 自己那边设置。普通命令接法与实测支持范围见 README。
+ACP 用 `use: "acp"` 和 `command: ["ACP 服务程序"]`，比如 Gemini CLI 是 `["gemini", "--acp"]`、OpenCode 是 `["opencode", "acp"]`，支持 v1 的会话新建、恢复、文字与一次性权限请求；先在该 Agent 自己的 CLI 登录。`access` 只管 Agent 主动来问的操作，规范允许它不询问就执行，要限制得用它自己的模式（比如 `command` 里写 `env INITIAL_AGENT_MODE=read-only …`）。`model`、`effort` 只在 Agent 会话里列出可选模型、思考深度时生效（比如 `["agy", "acp"]`），要写它列出的名字，写了没有的这一轮报错并列出可选的；不列出的要在 Agent 自己那边设置。`tier` 不生效。普通命令接法与实测支持范围见 README。
 
 DeepSeek Harness 用 `use: "dsh"`，要 0.2.2 或更新（`npm install -g @deepseek-ai/dsh@next --allow-scripts=koffi,node-pty,@deepseek-ai/dsh-subprocess-local`，不放行这三个包的安装脚本，装完一跑就出错），能续接原会话、上报 Token（不报费用），报 `MISSING_CREDENTIAL` 时把密钥放进环境变量，`access` 对应它的权限档位；旧版用 README 里的普通命令接法。没有可打开的桌面链接。
 
@@ -137,7 +137,7 @@ Claude 主任务要委托 Codex 操作网页时，从 `examples/recipes/browser-
 
 多个项目共用规则时，在接单命令后加 `--review-policy owner/config:ops/review-policy.json`。插件从这个仓库的 main 读取文件。`reviewers` 按名字给出模型（字符串简写）或 `{ "model": "…", "effort": "xhigh" }`，`default` 是默认及高风险审查器名称列表，可选 `low_risk` 用于普通非高风险改动，`agents` 给每种开发 Agent 写列表，空列表免审，同名写两次独立审查两次。`trusted_submitters` 列出可以登记来源的 GitHub 数字账号。`xhigh` 路径、分支回退和显式只审查会覆盖免审：已在 `agents` 里配了非空列表的 Agent 仍按其配置审查，免审或未列出的走 `default`。已有分支规则指定审查状态时，用 `--review-status` 传它的名字。
 
-`AGENTS.md` 要有 `## 审查要点`。`review.command` 可用命令数组替换审查程序：提示词从标准输入读，`{input}` 替换成文字差异文件（同目录下还提供只读 `main/` 与 `changed/` 纯文本快照），标准输出必须是 `{"findings":[{"level":"高、中或低","title":"文件:行号和问题","how":"在项目现在的用法下怎么发生","text":"后果"}]}`；没问题交空列表。审查器不作通过或拒绝裁决：高、中风险交由主开发负责人逐条写明“处理：”（修法或不改理由），低风险只记进审查记录。每个审查器最多跑 30 分钟。默认 Codex 忽略用户配置、禁用记忆，只读单独的审查快照；高风险路径在同一 PR 的复核中续接原会话。`admin_merge` 默认为空；只有 main 明确列出的 PR 作者才能使用管理员合并。没有线上服务的项目可以省略 `health`，回执会明确写只完成合并。
+`AGENTS.md` 要有 `## 审查要点`。`review.command` 可用命令数组替换审查程序：提示词从标准输入读，`{input}` 替换成文字差异文件（同目录下还提供只读 `main/` 与 `changed/` 纯文本快照），标准输出必须是 `{"findings":[{"level":"高、中或低","title":"文件:行号和问题","how":"在项目现在的用法下怎么发生","text":"后果"}]}`；没问题交空列表。1.12.0 之前约定的“挡上线”“建议”已废弃，暂时按高、低风险读，下一个第一位版本（2.0.0）去掉，请改输出高、中或低。审查器不作通过或拒绝裁决：高、中风险交由主开发负责人逐条写明“处理：”（修法或不改理由），低风险只记进审查记录。每个审查器最多跑 30 分钟。默认 Codex 忽略用户配置、禁用记忆，只读单独的审查快照；高风险路径在同一 PR 的复核中续接原会话。`admin_merge` 默认为空；只有 main 明确列出的 PR 作者才能使用管理员合并。没有线上服务的项目可以省略 `health`，回执会明确写只完成合并。
 
 要按写代码的 Agent 定审查，在 `review` 里加 `agents` 和 `trusted`：
 
