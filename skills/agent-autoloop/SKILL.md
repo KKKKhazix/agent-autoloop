@@ -13,8 +13,6 @@ description: 配置 Agent 自动化中台：加规则、接新的事件插件、
 
 用户说 Agent 额度用完了、中台还在一轮轮派活时：内置的 Claude Code、Codex 插件已经会报恢复时间，中台到那时前不派活给这个 Agent，排着的事件到点自动接着做，不用暂停规则或调小 `parallel`；`status` 在这个 Agent 后面写着几点恢复。想提前试，对用它的一条规则 `agent-autoloop run`，跑通就恢复派活。别的 CLI 要有这个行为，在它的插件 `read` 里返回 `limitedUntil`（见 `docs/plugins.md`）。
 
-用户想额度用完就换别的 Agent 接着干（比如 Claude Code 用完换 Codex），在 `agents` 里给它写 `"fallback": "<另一个 Agent>"`，替补还可以再写自己的替补。只有插件报了恢复时间的 Agent 才会换（内置的 Claude Code 插件会报，别的 CLI 见上一段）；替补用它自己的 `access`、模型和程序干活。受限期间活交给第一个没受限的，碰到上限的那一轮马上转过去，不等重试间隔（这一次照常算一次没跑成）；都受限时排着等最先恢复的那个；原来那个恢复后新活回到它。换了 Agent 就开新会话，替补从头核对做到哪了；回答、复查这些接着原会话做的，原来那个 Agent 没受限就留在它那里；`resume` 规则的新一轮跟着规则写的 Agent 走。受限期间才写上替补的，排着等恢复的活马上交给替补。写了替补时，手动运行也先交给没受限的，全都受限才拿原来那个试。替补放在同一台接单电脑上，`cwd` 才对得上。
-
 续接会话也只算这次新增的用量。`~/.agent-autoloop/worker/usage/` 存着相减要用的累计值，没有记录的续接（比如删了这个目录）这次不报 Codex 的 Token 和 Claude Code 的费用，下一次恢复正常。本人打开链接在同一个会话里接着聊用掉的量，会算进下一次续接。旧回执不重算。
 
 这里没有网页。用户想要一个页面看全局，就替他写一个：读 `GET /v1/state`，密钥是 `config.json` 的 `owner`，要跟着变化就从状态里的 `seq` 接 `GET /v1/stream?after=<seq>`，请求见 `docs/protocol.md` 的「本人」一节。
