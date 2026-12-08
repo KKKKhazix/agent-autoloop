@@ -10,7 +10,8 @@
 // resets; a session one agent started is handed to another, or an answer leaves the agent that asked the question while
 // that one is free; a review or an answer for the same matter takes a round waiting to try again in its own session to the
 // other agent, or the round's merge with one queued meanwhile gives one agent the other's session; work put off to the
-// reset of an agent that is given a fallback only then still waits for the reset; a fallback that isn't a registered agent, or is the agent itself, is taken; the owner is told the work
+// reset of an agent that is given a fallback only then still waits for the reset; the third failure in a row isn't told when
+// it is the one handed on; a fallback that isn't a registered agent, or is the agent itself, is taken; the owner is told the work
 // waits for the reset when it has gone to a fallback.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -62,6 +63,7 @@ function hub(fallbacks: Record<string, string> = { a1: "a2", a2: "a3" }) {
     pass: (minutes: number) => void (now += minutes * MINUTE),
     at: (minutes: number) => new Date(now + minutes * MINUTE).toISOString(),
     notices: () => rows(view, "cards").filter((card) => card.key.startsWith("limit:")),
+    cards: () => rows(view, "cards"),
     question: () => rows(view, "cards").find((card) => card.kind === "ask")!.id,
     check: () => invariants(view, log),
   };
@@ -80,6 +82,27 @@ test("an agent at its usage limit hands its work to its fallback at once, as a g
   it.message("#2");
   assert.equal(it.claim().agent.id, "a2", "what comes meanwhile goes to the fallback too");
   assert.match(it.notices()[0].text, /替补/);
+  it.check();
+});
+
+test("the third failure in a row is told even when it is the one handed to a fallback", () => {
+  // Told only on the third go: skipped there, a failing fallback was never told at all.
+  const it = hub();
+  it.message("#1");
+  let job = it.claim();
+  it.act("finish", job.run, job.token, { outcome: "failed", error: "超时" });
+  it.pass(5);
+  job = it.claim();
+  it.act("finish", job.run, job.token, { outcome: "failed", error: "超时" });
+  it.pass(10);
+  job = it.claim();
+  assert.equal(job.agent.id, "a1");
+  it.act("finish", job.run, job.token, it.limited(60));
+  assert.equal(it.claim().agent.id, "a2", "handed on at once");
+  assert.ok(
+    it.cards().some((card) => card.key === `run:${job.run}:failing`),
+    "the owner hears of three in a row",
+  );
   it.check();
 });
 

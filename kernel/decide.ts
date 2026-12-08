@@ -473,7 +473,8 @@ function retryLater(draft: Draft, run: Row, result: Result) {
     // A session goes with the agent that has it, and this round's own comes first.
     if (other.resume && !own) put(draft, "runs", id, { resume: other.resume, agent: other.agent });
   }
-  if (!handedOn && !result.notice?.some((notice) => !notice.fyi) && attempts === 3) {
+  // Told on the third go only, so a go handed to a fallback is told like any other: skipped, it would never be told.
+  if (!result.notice?.some((notice) => !notice.fyi) && attempts === 3) {
     const clock = { timeZone: draft.rules.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
     const time = new Intl.DateTimeFormat("zh-CN", clock).format(notBefore);
     const words = `连续 3 次自动处理没跑完（卡在：${briefError(error, id)}），${time} 会自动再试。`;
