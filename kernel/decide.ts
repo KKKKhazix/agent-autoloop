@@ -477,7 +477,8 @@ function retryLater(draft: Draft, run: Row, result: Result) {
   if (!result.notice?.some((notice) => !notice.fyi) && attempts === 3) {
     const clock = { timeZone: draft.rules.timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
     const time = new Intl.DateTimeFormat("zh-CN", clock).format(notBefore);
-    const words = `连续 3 次自动处理没跑完（卡在：${briefError(error, id)}），${time} 会自动再试。`;
+    const next = handedOn ? "已交给替补马上接着做" : `${time} 会自动再试`;
+    const words = `连续 3 次自动处理没跑完（卡在：${briefError(error, id)}），${next}。`;
     notify(draft, `run:${id}:failing`, run.rule, words, threadOf(run));
   }
   assignQueued(draft, draft.view.get("runs", id)!);

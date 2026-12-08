@@ -99,8 +99,10 @@ test("the third failure in a row is told even when it is the one handed to a fal
   assert.equal(job.agent.id, "a1");
   it.act("finish", job.run, job.token, it.limited(60));
   assert.equal(it.claim().agent.id, "a2", "handed on at once");
-  assert.ok(
-    it.cards().some((card) => card.key === `run:${job.run}:failing`),
+  const told = it.cards().find((card) => card.key === `run:${job.run}:failing`);
+  assert.match(
+    told?.text ?? "",
+    /连续 3 次自动处理没跑完（卡在：.*），已交给替补马上接着做/,
     "the owner hears of three in a row",
   );
   it.check();
