@@ -391,6 +391,21 @@ test("Codex: at its usage limit it says when that resets", () => {
   assert.ok(unsaid > 59 * 60_000 && unsaid <= 60 * 60_000, "no time given: an hour");
   const other = codex.read(lines({ type: "turn.failed", error: { message: "额度用完了" } }), 1, "");
   assert.equal(other.limitedUntil, undefined, "any other error is retried as before");
+  // Only Codex's own failure says so: the agent's words in a turn that then failed can't hold the agent back.
+  const said = codex.read(
+    lines(
+      { type: "thread.started", thread_id: "t" },
+      { type: "turn.started" },
+      {
+        type: "item.completed",
+        item: { type: "agent_message", text: "You’ve hit your usage limit. Try again at Dec 14th, 2026 1:26 AM." },
+      },
+      { type: "turn.failed", error: { message: "stream disconnected" } },
+    ),
+    1,
+    "",
+  );
+  assert.equal(said.limitedUntil, undefined, "what the agent wrote is not Codex saying it");
 });
 
 test("Codex: a turn that got going says so, however it ended; one that never did doesn't", () => {
