@@ -84,6 +84,8 @@ Windows 的 `cwd` 可写 `C:/code/project`、JSON 转义后的 `C:\\code\\projec
 
 ACP 用 `use: "acp"` 和 `command: ["ACP 服务程序"]`，比如 Gemini CLI 是 `["gemini", "--acp"]`、OpenCode 是 `["opencode", "acp"]`，支持 v1 的会话新建、恢复、文字与一次性权限请求；先在该 Agent 自己的 CLI 登录。`access` 只管 Agent 主动来问的操作，规范允许它不询问就执行，要限制得用它自己的模式（比如 `command` 里写 `env INITIAL_AGENT_MODE=read-only …`）。`model`、`effort` 只在 Agent 会话里列出可选模型、思考深度时生效（比如 `["agy", "acp"]`），要写它列出的名字，写了没有的这一轮报错并列出可选的；不列出的要在 Agent 自己那边设置。`tier` 不生效。普通命令接法与实测支持范围见 README。
 
+OpenAI 兼容 API 用 `use: "openai-compatible"`，规则里写 `model`，在 `secrets.env` 写 `AUTOLOOP_API_KEY`、`AUTOLOOP_API_BASE`（或 `OPENAI_API_KEY`、`OPENAI_BASE_URL`），改完重启中台。插件直接调用 `/chat/completions`，带读写文件和执行命令的工具，Agent 的 `access` 决定工具：`read` 只读，`edit` 限于工作目录，`full` 不限制；`run_command` 不是系统沙箱，调用时不会把 API key 传进去。上下文资料会发给模型服务；会话历史在 `worker/api/sessions/`。只支持 OpenAI 兼容协议，`init` 不会自动探测，装好后在 `rules.json` 的 `agents` 里加一行。
+
 DeepSeek Harness 用 `use: "dsh"`，要 0.2.2 或更新（`npm install -g @deepseek-ai/dsh@next --allow-scripts=koffi,node-pty,@deepseek-ai/dsh-subprocess-local`，不放行这三个包的安装脚本，装完一跑就出错），能续接原会话、上报 Token（不报费用），报 `MISSING_CREDENTIAL` 时把密钥放进环境变量，`access` 对应它的权限档位；旧版用 README 里的普通命令接法。没有可打开的桌面链接。
 
 ZCode 用 `use: "zcode"`，跑随桌面版装的 CLI；Windows 上 `"program"` 指向它的 `zcode.cjs`，插件用 node 启动。能续接原会话、上报 Token（不报费用），`access` 对应它的模式（`read` 是 `plan`，`edit` 是 `edit`，`full` 是 `yolo`）；`model`、`effort` 用 ZCode 自己的设置。先跑一次 `zcode -p "hi"`，返回空就在 ZCode 里换一个能用的模型提供方。没有可打开的桌面链接。
