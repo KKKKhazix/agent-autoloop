@@ -6,7 +6,8 @@ import { question } from "./input.ts";
 
 const retryKey = "delivery-retry";
 const retryInterval = 60_000;
-const acknowledgeWithin = 180_000;
+/** How long a returned change waits for its agent to take it up (read the result, re-deliver or push) before the owner hears. */
+const acknowledgeWithin = 30 * 60_000;
 type Label = { name: string };
 type Status = { state: string; description: string; created_at: string };
 type Timer = { key: string; about?: string; at?: string };
@@ -98,7 +99,8 @@ export function tellReturn(program: string, repo: string, number: number, head: 
   const key = matter(`${repo.split("/")[1]}.${number}.${head.slice(0, 12)}`);
   const url = `https://github.com/${repo}/pull/${number}`;
   const text = [...question({ number, title: "", body: reason, html_url: url }).text].slice(0, 300).join("");
-  runHook(program, { key, text: `上线流程停在 ${repo} 的第 ${number} 项改动。\n${text}\n${url}` }, 60_000);
+  const lead = `上线流程停在 ${repo} 的第 ${number} 项改动，交它的 Agent 半小时没回来处理。`;
+  runHook(program, { key, text: `${lead}\n${text}\n${url}` }, 60_000);
 }
 
 export function tellQuestion(program: string, repo: string, issue: Parameters<typeof question>[0]) {

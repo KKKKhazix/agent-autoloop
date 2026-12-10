@@ -30,12 +30,12 @@ export async function poll(repo: string, dispatch = false) {
     return rows.filter((row) => row !== null);
   };
   const unacknowledged = async () => {
-    const issues = await pagesTogether(repo, "issues?state=all&labels=deliver-attended&per_page=100");
+    const issues = await pagesTogether(repo, "issues?state=open&labels=deliver-attended&per_page=100");
     const found = await Promise.all(
       issues.map(async (issue) => {
         if (!issue.pull_request || hasLabel(issue, "deliver")) return null;
         const pr = await readTogether(repo, `pulls/${issue.number}`);
-        if (!hasLabel(pr, "deliver-attended") || hasLabel(pr, "deliver")) return null;
+        if (pr.state !== "open" || !hasLabel(pr, "deliver-attended") || hasLabel(pr, "deliver")) return null;
         const { statuses } = await readTogether(repo, `commits/${pr.head.sha}/status?per_page=100`);
         const failure = statuses.find((item: any) => item.context === "delivery");
         if (!unattendedFailure(pr.labels, failure)) return null;
