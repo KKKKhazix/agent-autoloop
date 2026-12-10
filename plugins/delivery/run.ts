@@ -81,8 +81,10 @@ async function handoff(
       if (notify && hasLabel(pr, "deliver-attended")) {
         const { statuses } = await io.api(`commits/${head}/status?per_page=100`);
         const latest = statuses.find((item: any) => item.context === "delivery");
-        if (pr.state === "open" && unattendedFailure(pr.labels, latest)) {
-          tellReturn(notify, repo, number, head, latest.description);
+        // A closed, unmerged change needs nobody; a merged one whose release failed still does.
+        const dropped = pr.state === "closed" && !pr.merged_at;
+        if (!dropped && unattendedFailure(pr.labels, latest)) {
+          tellReturn(notify, repo, pr, head, latest.description);
           gh(["pr", "edit", String(number), "--repo", repo, "--remove-label", "deliver-attended"]);
           return { text: "已转告无人领取的交付结果" };
         }

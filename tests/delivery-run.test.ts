@@ -683,7 +683,7 @@ appendFileSync(${JSON.stringify(notices)}, input + "\\n");
   assert.doesNotMatch(called, /pr ready/);
 });
 
-test("a return no agent took up reaches the owner after half an hour, once, and never for a closed change", async (t) => {
+test("a return no agent took up reaches the owner after half an hour, once, merged or open, and never once closed unmerged", async (t) => {
   const notices = join(root, "late-notices.txt");
   const notify = join(root, "notify-late.mjs");
   writeFileSync(
@@ -705,7 +705,7 @@ appendFileSync(${JSON.stringify(notices)}, input + "\\n");
     writeFileSync(statuses, JSON.stringify({ ...failed, created_at: "2026-11-12T12:00:00Z" }) + "\n");
     answers({
       "repos/example/app/issues/8": { number: 8, labels: waiting, pull_request: {} },
-      "repos/example/app/pulls/8": { ...openPr, labels: waiting, ...pr },
+      "repos/example/app/pulls/8": { ...openPr, title: "修登录页", labels: waiting, ...pr },
       edit: {},
     });
   };
@@ -724,9 +724,19 @@ appendFileSync(${JSON.stringify(notices)}, input + "\\n");
     .trim()
     .split("\n")
     .map((line) => JSON.parse(line));
-  assert.match(sent.text, /^上线流程停在 example\/app 的第 8 项改动，交它的 Agent 半小时没回来处理。\n/);
-  assert.ok(sent.text.includes(reason));
+  assert.match(
+    sent.text,
+    /^example\/app 的「修登录页」被上线流程退回半小时了，交它的 Agent 一直没回来处理，需要你安排人接手。\n/,
+  );
+  assert.ok(sent.text.includes(`退回原因：${reason}`));
   assert.match(readFileSync(calls, "utf8"), /pr edit 8 --repo example\/app --remove-label deliver-attended/);
+
+  // Merged but its release failed: still someone's to pick up.
+  returned({ state: "closed", merged_at: "2026-11-12T11:59:00Z" });
+  at("2026-11-12T12:31:00Z");
+  assert.match(await run("example/app", about(8), true, { notifyCommand: notify }), /已转告/);
+  t.mock.restoreAll();
+  assert.equal(readFileSync(notices, "utf8").trim().split("\n").length, 1);
 
   returned({ state: "closed" });
   at("2026-11-12T12:31:00Z");

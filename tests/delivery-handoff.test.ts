@@ -79,7 +79,7 @@ test(
   () => {
     // 300 code points but 301 code units, so a cut counted in units lands inside the last one.
     const reason = "a".repeat(299) + "😀";
-    tellReturn(notify, "example/app", 7, "a".repeat(40), reason);
+    tellReturn(notify, "example/app", { number: 7, title: "改动" }, "a".repeat(40), reason);
     const returned = JSON.parse(readFileSync(notices, "utf8").trim()).text;
     assert.deepEqual(loneUnits(returned), []);
     assert.ok(returned.includes(reason));
