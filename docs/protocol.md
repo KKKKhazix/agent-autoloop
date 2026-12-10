@@ -321,6 +321,8 @@ POST /v1/runs/12/cancel     {}
 
 `agent-autoloop status`、`answer`、`resolve`、`stop` 就是这几个请求。
 
+停掉一轮时，它名下已经记下的事件不会再派发，`replay` 也补不到（那些事件不是暂停跳过的）：`status` 在这一轮下面写明有几条（`runs[].eventCount`），`stop` 当场也说一句，要再做就用 `agent-autoloop run` 重新起一轮。正在跑的一轮要等接单程序确认停了才算停。
+
 `agents` 里每一项多一个 `limited`：用量到上限、还没到恢复时间时是 `{ "until", "reason", "since" }`（`reason` 是 Agent 的原话），否则是 `null`。写了替补的还带 `fallback`：替补 Agent 的编号。
 
 `channels` 里的 `online` 只说明通道程序还在来领卡片，不说明卡片送到了：最近一张卡片没送到时，这个通道多一项 `lastFailure`（`card`、`tries`、通道报的 `error`，`givenUp` 表示试满了一小时、已经放弃；卡片在送到前被结掉也不会再发），送到了或还没发过就没有这一项，`agent-autoloop doctor` 照它提醒。
