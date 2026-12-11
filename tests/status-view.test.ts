@@ -12,7 +12,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
-import { colorFor, render, replayCommand, width } from "../cli/status.ts";
+import { colorFor, render, replayCommand, runRows, width } from "../cli/status.ts";
 
 const now = "2026-11-07T02:00:00.000Z"; // 10:00 in Asia/Shanghai
 const run = (id: number, state: string, rule: string, more: object = {}) => ({
@@ -146,6 +146,11 @@ test("a stopped run says how many of its events will never be dispatched again, 
   assert.ok(
     lines.every((line) => width(line) <= 100),
     "and it stays inside the width",
+  );
+  const page = runRows({ now, timezone: state.timezone }, [stopped(5, "早报", 2)], { color: false, columns: 100 });
+  assert.ok(
+    page.some((line) => line.includes("名下 2 条事件")),
+    "a page of one rule's runs, which has no rule list, still says it",
   );
 });
 
