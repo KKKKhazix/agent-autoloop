@@ -7,7 +7,8 @@
 // The replay command it prints, copied as it is, runs something else: a rule name with $ or a backquote expands, one
 // starting with # turns the rest of the line into a comment. One with a fallback doesn't say who has its work meanwhile.
 // A stopped run doesn't say how many events it had recorded that will never be dispatched again, nor the command that
-// starts that work over, so the owner learns the work was dropped only if they go looking for it.
+// starts that work over, so the owner learns the work was dropped only if they go looking for it; one whose rule is gone
+// offers that command all the same, and it names a rule that no longer exists.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
@@ -122,14 +123,23 @@ test("a stopped run says how many of its events will never be dispatched again, 
     eventCount,
   });
   const lines = render(
-    { ...state, runs: [stopped(9, "早 报", 3), run(8, "done", "早报", { summary: "好了" }), stopped(7, "早报", 0)] },
+    {
+      ...state,
+      lines: [...state.lines, { name: "早 报", every: "每天 9:00", next: "2026-11-08T01:00:00.000Z", paused: null }],
+      runs: [
+        stopped(9, "早 报", 3),
+        run(8, "done", "早报", { summary: "好了" }),
+        stopped(7, "早报", 0),
+        stopped(6, "删掉的", 2),
+      ],
+    },
     { color: false, columns: 100 },
   ).split("\n");
   const said = lines.filter((line) => line.includes("不会再派发"));
   assert.equal(
     said.length,
     1,
-    "only a stopped run that held events says it; a run that finished and an empty one say nothing",
+    "only a stopped run that held events says it; a run that finished, an empty one and one whose rule is gone say nothing",
   );
   assert.match(said[0], /名下 3 条事件/);
   assert.match(said[0], /agent-autoloop run '早 报'/, "the rule name is quoted, so the printed command runs that rule");
