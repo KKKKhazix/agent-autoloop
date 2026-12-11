@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { DeliveryIO } from "./delivery.ts";
@@ -44,9 +45,10 @@ type Kept = Pick<DeliveryIO, "checkRecovery" | "checkRerun" | "askedAt">;
 export function resumeHandoff(timers: Timer[], io: Kept) {
   const previous = retryState(timers);
   const head = previous?.head ?? "";
-  if (previous?.askedAt !== undefined) io.askedAt = previous.askedAt;
+  const freshAsk = io.askedAt !== undefined && (previous?.askedAt === undefined || io.askedAt > previous.askedAt);
+  if (!freshAsk && previous?.askedAt !== undefined) io.askedAt = previous.askedAt;
   if (previous?.checkAfter !== undefined) io.checkRecovery = { head, after: previous.checkAfter };
-  if (previous?.checkRerun) io.checkRerun = previous.checkRerun;
+  if (!freshAsk && previous?.checkRerun) io.checkRerun = previous.checkRerun;
   return head;
 }
 
@@ -89,11 +91,14 @@ export function runHook(program: string, data: object, timeout: number) {
   execFileSync(executable, [], { input: JSON.stringify(data), stdio: ["pipe", "ignore", "pipe"], timeout });
 }
 
-const matter = (text: string) =>
-  text
+const matter = (text: string) => {
+  const clean = text
     .toLowerCase()
     .replace(/[^a-z0-9._-]/g, "-")
-    .slice(0, 64);
+    .replace(/^[^a-z0-9]+/, "");
+  if (clean.length <= 64) return clean;
+  return `${clean.slice(0, 51)}.${createHash("sha256").update(clean).digest("hex").slice(0, 12)}`;
+};
 
 export function tellReturn(
   program: string,
@@ -101,9 +106,11 @@ export function tellReturn(
   pr: { number: number; title: string },
   head: string,
   reason: string,
+  stamp?: string | number,
 ) {
   const { number, title } = pr;
-  const key = matter(`${repo.split("/")[1]}.${number}.${head.slice(0, 12)}`);
+  const suffix = stamp !== undefined && stamp !== "" ? `.${stamp}` : "";
+  const key = matter(`${repo.replace("/", ".")}.${number}.${head.slice(0, 12)}${suffix}`);
   const url = `https://github.com/${repo}/pull/${number}`;
   const text = [...question({ number, title: "", body: reason, html_url: url }).text].slice(0, 300).join("");
   const lead = `${repo} 的「${title}」被上线流程退回半小时了，交它的 Agent 一直没回来处理，需要你安排人接手。`;
@@ -112,7 +119,7 @@ export function tellReturn(
 
 export function tellQuestion(program: string, repo: string, issue: Parameters<typeof question>[0]) {
   const { text, title } = question(issue);
-  const key = matter(`ask.${repo.split("/")[1]}.${issue.number}`);
+  const key = matter(`ask.${repo.replace("/", ".")}.${issue.number}`);
   const body = text === issue.html_url ? "" : `${[...text].slice(0, 600).join("")}\n`;
   runHook(program, { key, text: `云端有件事需要你决定。\n${title}\n${body}${issue.html_url}` }, 60_000);
 }
