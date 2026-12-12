@@ -32,9 +32,15 @@ export function unattendedFailure(labels: Label[], last: Status | undefined, now
   );
 }
 
-function retryState(timers: Timer[]): RetryState | undefined {
+function retryState(timers: Timer[], askedAt?: number): RetryState | undefined {
   const saved = timers.find((timer) => timer.key === retryKey)?.about;
-  return saved ? JSON.parse(saved) : undefined;
+  if (!saved) return;
+  const previous: RetryState = JSON.parse(saved);
+  if (askedAt !== undefined && (previous.askedAt === undefined || askedAt > previous.askedAt)) {
+    previous.askedAt = askedAt;
+    delete previous.checkRerun;
+  }
+  return previous;
 }
 
 type Kept = Pick<DeliveryIO, "checkRecovery" | "checkRerun" | "askedAt">;
@@ -43,17 +49,16 @@ type Kept = Pick<DeliveryIO, "checkRecovery" | "checkRerun" | "askedAt">;
  * the commit it was on. A round a timer wakes holds only the timer's event, so the ask's time comes from the round before.
  */
 export function resumeHandoff(timers: Timer[], io: Kept) {
-  const previous = retryState(timers);
+  const previous = retryState(timers, io.askedAt);
   const head = previous?.head ?? "";
-  const freshAsk = io.askedAt !== undefined && (previous?.askedAt === undefined || io.askedAt > previous.askedAt);
-  if (!freshAsk && previous?.askedAt !== undefined) io.askedAt = previous.askedAt;
+  if (previous?.askedAt !== undefined) io.askedAt = previous.askedAt;
   if (previous?.checkAfter !== undefined) io.checkRecovery = { head, after: previous.checkAfter };
-  if (!freshAsk && previous?.checkRerun) io.checkRerun = previous.checkRerun;
+  if (previous?.checkRerun) io.checkRerun = previous.checkRerun;
   return head;
 }
 
 function carried(timers: Timer[], head: string, kept: Kept = {}) {
-  const previous = retryState(timers);
+  const previous = retryState(timers, kept.askedAt);
   const count: RetryState = previous?.head === head ? previous : { head, github: 0, execution: 0 };
   if (kept.checkRecovery?.head === head) count.checkAfter = kept.checkRecovery.after;
   if (kept.checkRerun?.head === head) count.checkRerun = kept.checkRerun;

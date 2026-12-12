@@ -79,6 +79,7 @@ async function handoff(
     pr = await io.api(`pulls/${number}`);
     head = pr.head.sha;
     if (io.checkRecovery?.head !== head) io.checkRecovery = undefined;
+    if (io.checkRerun?.head !== head) io.checkRerun = undefined;
     if (!hasLabel(pr, "deliver")) {
       if (notify && hasLabel(pr, "deliver-attended")) {
         const { statuses } = await io.api(`commits/${head}/status?per_page=100`);
@@ -120,7 +121,7 @@ async function handoff(
         error = writeError;
       }
     }
-    head = io.checkRecovery?.head ?? head;
+    head = io.checkRerun?.head ?? io.checkRecovery?.head ?? head;
     const hiccup = isGitHubHiccup(error);
     // The round's own output keeps the whole message; the board and the commit get the first line of what failed said.
     const message = error instanceof Error ? error.message : String(error);
