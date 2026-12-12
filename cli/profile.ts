@@ -47,7 +47,7 @@ function localPath(name: string) {
 function directory(dir: string, scope: string) {
   if (process.permission && !process.permission.has("fs.read", dir)) throw new Blocked(scope);
   try {
-    if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() && path.relative(dir, realpathSync.native(dir)) === "")
+    if (lstatSync(dir, { throwIfNoEntry: false })?.isDirectory() && path.relative(dir, realpathSync(dir)) === "")
       return;
   } catch (error) {
     if (denied(error)) throw new Blocked(scope);
