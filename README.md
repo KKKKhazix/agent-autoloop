@@ -73,6 +73,27 @@ Agent 结束了这一轮，问了你一个问题。它现在不占进程、不�
 
 ## 日常怎么配？
 
+### 先看看这个项目适合配哪些任务（可选）
+
+**默认只在本机分析，不联网、不调用模型。** 第一条列出可选文件，第二条只读你点名的两份。加 `--dry-run` 可预览选了哪些文件。两种预览都不查文件是否存在。
+
+```bash
+agent-autoloop profile init --workspace .
+agent-autoloop profile init --workspace . --allow package.json,AGENTS.md --budget 1024
+```
+
+`--allow` 从固定清单中选工作区根目录的文件，按列出的顺序读。加 `--rules <rules.json 路径>` 会在最后读这份规则，汇总适用于该目录的任务。只给 `--rules` 就只读这份规则。每份最多读 32 KiB，合计最多 128 KiB。缺失、链接或超限的文件会列明原因并跳过。遇到权限拒绝立即停止（退出码 1），不重试、不换文件、不提权，也不输出半份画像。
+
+**想让模型结合你的目标给建议时**，用 `--openai-model <模型名>` 授权将本地提取的项目特征和规则统计发给 OpenAI API。不会发送文件原文、绝对路径或命令内容。需要设置 `OPENAI_API_KEY`，可能产生 API 费用。加 `--brief-stdin` 会把你从标准输入提供的说明一并发出（最多 4 MiB，请勿包含秘密）。也可以像下面这样只发说明，不读项目文件，`MODEL` 填你选择的模型名。
+
+```bash
+printf '%s\n' '跟进我的 PR，只报新失败，回复评审前先问我。' | agent-autoloop profile init --workspace . --openai-model "$MODEL" --brief-stdin --max-tokens 10000
+```
+
+`--max-tokens` 限制单次分析的输入和输出总量（含推理，默认和上限均为 1,000,000 Token）。生成最多 4,096 Token，还受模型上下文窗口限制。先向 `/responses/input_tokens` 请求计数一次，通过后最多生成一次，不用工具、不重试。计数或分析失败仍显示本地结果。
+
+画像只打印到标准输出，不写文件，不执行项目代码或建议的任务。`--budget` 限制预览和画像输出的 UTF-8 字节数（含 `--json`，默认 2048，可设 256 到 8192）。
+
 ### 写一份规则（`rules.json`）
 
 不需要写胶水代码。打开 `~/.agent-autoloop/rules.json`，在 `rules` 里写清楚**什么事、交给谁、在哪个目录干**。`to` 填 `agents` 里已有的名字。比如每天早上 9 点写早报：

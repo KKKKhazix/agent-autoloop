@@ -36,6 +36,7 @@ const HELP = `Agent 自动化中台
   agent-autoloop init [--agent claude|codex] [--command '某个命令 {prompt}'] [--port 3350] [--no-service]
                                     在这台电脑上装好：一个人一台电脑就够
   agent-autoloop try                     用你的 Agent 跑一遍完整流程
+  agent-autoloop profile init --workspace <目录>  先列可选资料，指定文件后只读生成工作画像
   agent-autoloop wakeups [规则] [--limit 条数] [--json]  按触发原因核对历史轮次和用量（默认最近 100 条）
   agent-autoloop why <第几轮> [--json]  查看时间线；--json 输出原始事实
   agent-autoloop conformance <地址> --config <测试凭据文件>
@@ -150,6 +151,21 @@ rules.json 里这个定时任务要写 cwd；你答了，中台叫醒它的 Agen
   },
   help: { flags: [], positionals: 0, usage: HELP },
   init: { flags: ["agent", "command", "port", "no-service"], positionals: 0, usage: INIT_USAGE },
+  profile: {
+    flags: ["workspace", "allow", "rules", "budget", "json", "dry-run", "openai-model", "max-tokens", "brief-stdin"],
+    positionals: 1,
+    usage: `用法：agent-autoloop profile init --workspace <目录> [--allow 文件名,文件名] [--rules <rules.json>] [--dry-run] [--budget 上限] [--json]
+
+默认只列候选文件，不检查文件是否存在。每次只读本次指定的文件。
+  --allow   按顺序读取目录顶层的文件，例如 --allow package.json,AGENTS.md
+  --rules   允许读取指定的 rules.json，只汇总适用于该目录的规则
+  --dry-run 列出本次选择的文件，不读取
+  --budget  输出上限，按 UTF-8 字节计，256 到 8192，默认 2048
+  --openai-model <模型> 允许把提取的特征发给 OpenAI 计数和分析，需要 OPENAI_API_KEY，会产生 API 用量
+  --max-tokens 输入和生成的总上限，默认及最高 1000000，生成最多 4096
+  --brief-stdin 同时发送从标准输入读到的目标、偏好和须先询问的事，最多 4 MiB
+默认只在本地分析。遇到权限拒绝立即停止，不写文件，不启用任务。`,
+  },
   join: {
     flags: ["worker", "key", "no-service"],
     positionals: 1,
@@ -208,7 +224,7 @@ rules.json 里这个定时任务要写 cwd；你答了，中台叫醒它的 Agen
 };
 
 type Flags = Record<string, string | true>;
-const BOOLEAN_FLAGS = new Set(["dry-run", "json", "no-service", "yes"]);
+const BOOLEAN_FLAGS = new Set(["dry-run", "json", "no-service", "yes", "brief-stdin"]);
 const WORDS_FLAGS = new Set(["detail", "link", "reason", "subject", "summary", "text"]);
 
 function flags(args: string[]) {
@@ -998,6 +1014,28 @@ const commands: Record<string, () => unknown> = {
   mcp: async () => (await import("./mcp.ts")).mcp(),
   add: () => addPlugin(args),
   init: () => init(args),
+  profile: async () => {
+    const { named, rest } = flags(args);
+    const workspace = text(named.workspace);
+    if (rest[0] !== "init" || !workspace) return fail(TAKES.profile.usage);
+    const options = args.filter((word) => word.startsWith("--")).map((word) => word.split("=")[0]);
+    if (new Set(options).size !== options.length) fail("画像参数不能重复指定");
+    const { profile } = await import("./profile.ts");
+    const result = await profile({
+      workspace,
+      allow: text(named.allow),
+      rules: text(named.rules),
+      budget: text(named.budget),
+      json: !!named.json,
+      dryRun: !!named["dry-run"],
+      model: text(named["openai-model"]),
+      maxTokens: text(named["max-tokens"]),
+      brief: !!named["brief-stdin"],
+    });
+    if (result.blocked) process.exitCode = 1;
+    const stream = result.blocked && !named.json ? process.stderr : process.stdout;
+    stream.write(result.output);
+  },
   join: () => join(args),
   up: async () => (await import("../host/up.ts")).up(),
   try: () => tryIt(),

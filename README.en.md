@@ -75,6 +75,27 @@ Anything the agent can handle alone takes the auto-loop at the top of the diagra
 
 ## Day-to-day usage
 
+### Preview tasks that fit your project (optional)
+
+**By default, analysis runs locally without network or model calls.** The first command lists the files you can choose from. The second reads only the two you named. Add `--dry-run` to preview a selection. Neither preview checks whether the files exist.
+
+```bash
+agent-autoloop profile init --workspace .
+agent-autoloop profile init --workspace . --allow package.json,AGENTS.md --budget 1024
+```
+
+`--allow` reads files from the fixed list at the workspace root in the order you give. Add `--rules <path to rules.json>` to read that file last and summarize tasks for this directory. With `--rules` alone, only the rules file is read. Reads are capped at 32 KiB per file and 128 KiB in total. Missing files, links and oversized files are reported and skipped. Access denial stops the command immediately (exit code 1) without retrying, trying another file, requesting more privileges or printing a partial profile.
+
+**For suggestions tailored to your goals**, `--openai-model <model>` authorizes sending locally extracted project features and rule statistics to the OpenAI API. File contents, absolute paths and command text stay local. This requires `OPENAI_API_KEY` and may incur API charges. Add `--brief-stdin` to also send a brief from stdin (up to 4 MiB, omit secrets). To send just the brief without reading project files, set `MODEL` to your chosen model name and run the following.
+
+```bash
+printf '%s\n' 'Track my PRs, report only new failures and ask before replying to reviews.' | agent-autoloop profile init --workspace . --openai-model "$MODEL" --brief-stdin --max-tokens 10000
+```
+
+`--max-tokens` caps input and output combined, including reasoning (default and maximum 1,000,000 tokens per analysis). Generation is also limited to 4,096 tokens and the model's context window. One count request to `/responses/input_tokens` precedes at most one generation. There are no tools or retries. If counting or analysis fails, you still get the local results.
+
+The command prints to stdout without writing files or running project code or suggested tasks. `--budget` caps previews and profiles in UTF-8 bytes, including `--json` output (default 2048, range 256–8192).
+
 ### Write your rules (`rules.json`)
 
 No glue code needed. Open `~/.agent-autoloop/rules.json` and, under `rules`, declare **what happened, who handles it, and where they work**. Set `to` to a name already under `agents`. For example, write a brief every morning at 9:
