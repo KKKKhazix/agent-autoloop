@@ -152,13 +152,36 @@ rules.json 里这个定时任务要写 cwd；你答了，中台叫醒它的 Agen
   help: { flags: [], positionals: 0, usage: HELP },
   init: { flags: ["agent", "command", "port", "no-service"], positionals: 0, usage: INIT_USAGE },
   profile: {
-    flags: ["workspace", "allow", "rules", "budget", "json", "dry-run", "openai-model", "max-tokens", "brief-stdin"],
+    flags: [
+      "workspace",
+      "allow",
+      "rules",
+      "all-rules",
+      "git-author",
+      "github-user",
+      "skills",
+      "attempts",
+      "runs-stdin",
+      "budget",
+      "json",
+      "dry-run",
+      "openai-model",
+      "max-tokens",
+      "brief-stdin",
+    ],
     positionals: 1,
     usage: `用法：agent-autoloop profile init --workspace <目录> [--allow 文件名,文件名] [--rules <rules.json>] [--dry-run] [--budget 上限] [--json]
 
 默认只列候选文件，不检查文件是否存在。每次只读本次指定的文件。
-  --allow   按顺序读取目录顶层的文件，例如 --allow package.json,AGENTS.md
+  --workspace 可重复指定项目，依次编号 W1、W2 等，最多 16 个
+  --allow   每个项目按顺序读取点名的文件，例如 --allow package.json,AGENTS.md
+  --git-author <作者名或邮箱>  只统计本地分支近 90 天的匹配提交
+  --github-user <登录名>      允许联网查询此用户最近 100 个公开 PR
+  --skills <技能目录>         仅按一级目录名统计候选能力，可重复
+  --attempts <runs 目录>      只统计 Worker 的轮次和尝试目录
+  --runs-stdin               从标准输入汇总 runs --json 的结果，不与 --brief-stdin 同用
   --rules   允许读取指定的 rules.json，只汇总适用于该目录的规则
+  --all-rules 另统计整份规则及可能的触发关系
   --dry-run 列出本次选择的文件，不读取
   --budget  输出上限，按 UTF-8 字节计，256 到 8192，默认 2048
   --openai-model <模型> 允许把提取的特征发给 OpenAI 计数和分析，需要 OPENAI_API_KEY，会产生 API 用量
@@ -224,7 +247,7 @@ rules.json 里这个定时任务要写 cwd；你答了，中台叫醒它的 Agen
 };
 
 type Flags = Record<string, string | true>;
-const BOOLEAN_FLAGS = new Set(["dry-run", "json", "no-service", "yes", "brief-stdin"]);
+const BOOLEAN_FLAGS = new Set(["dry-run", "json", "no-service", "yes", "brief-stdin", "all-rules", "runs-stdin"]);
 const WORDS_FLAGS = new Set(["detail", "link", "reason", "subject", "summary", "text"]);
 
 function flags(args: string[]) {
@@ -1018,11 +1041,27 @@ const commands: Record<string, () => unknown> = {
     const { named, rest } = flags(args);
     const workspace = text(named.workspace);
     if (rest[0] !== "init" || !workspace) return fail(TAKES.profile.usage);
-    const options = args.filter((word) => word.startsWith("--")).map((word) => word.split("=")[0]);
+    const repeat = (name: string) =>
+      args.flatMap((arg, index) => {
+        if (arg !== name && !arg.startsWith(name + "=")) return [];
+        const value = arg === name ? args[index + 1] : arg.slice(name.length + 1);
+        if (!value?.trim() || value.startsWith("--")) return fail(`${name} 要写目录`);
+        return [value];
+      });
+    const options = args
+      .filter((word) => word.startsWith("--"))
+      .map((word) => word.split("=")[0])
+      .filter((name) => name !== "--workspace" && name !== "--skills");
     if (new Set(options).size !== options.length) fail("画像参数不能重复指定");
     const { profile } = await import("./profile.ts");
     const result = await profile({
-      workspace,
+      workspace: repeat("--workspace"),
+      gitAuthor: text(named["git-author"]),
+      githubUser: text(named["github-user"]),
+      skills: repeat("--skills"),
+      attempts: text(named.attempts),
+      runs: !!named["runs-stdin"],
+      allRules: !!named["all-rules"],
       allow: text(named.allow),
       rules: text(named.rules),
       budget: text(named.budget),

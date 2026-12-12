@@ -14,8 +14,10 @@ import fs, {
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 import { after, test } from "node:test";
 import { profile } from "../cli/profile.ts";
+import { grounded } from "../cli/profile-analysis.ts";
 import { canSymlink } from "./helpers.ts";
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), "agent-autoloop-profile-")));
@@ -56,6 +58,136 @@ test("choosing a workspace or previewing a selection needs no access to it", () 
   const dry = run([], "--workspace", workspace, "--dry-run", "--allow", "README.md", "--json");
   assert.equal(dry.status, 0, dry.stderr);
   assert.deepEqual(JSON.parse(dry.stdout).planned, ["README.md"]);
+});
+
+test("each workspace keeps its own evidence and an unrelated rules file stays out of scope", async () => {
+  const dirs = ["shop", "research"].map((name) => join(root, name));
+  for (const dir of dirs) mkdirSync(dir);
+  writeFileSync(join(dirs[0], "README.md"), "submit a pull request");
+  writeFileSync(join(dirs[1], "README.md"), "private research: rolling ETF backtest 样本外验证");
+  const rules = join(dirs[0], "rules.json");
+  writeFileSync(
+    rules,
+    JSON.stringify({
+      sources: { local: { name: "private" } },
+      agents: { a: { name: "hidden", worker: "local", use: "codex" } },
+      rules: [dirs[1], root].map((cwd, i) => ({
+        name: "secret" + i,
+        cwd,
+        to: "a",
+        prompt: "secret",
+        when: { source: "local", types: ["check.ready"] },
+        emits: { source: "local", types: ["check.ready"] },
+      })),
+    }),
+  );
+  const args = ["--workspace", dirs[1], "--allow", "README.md", "--rules", rules];
+  const local = preview(dirs[0], ...args);
+  assert.match(local.workspace[0], /^\[W1\].*合并请求/);
+  assert.match(local.workspace[1], /^\[W2\].*ETF/);
+  assert.equal(local.user.length, 1);
+  assert.match(local.user[0], /^\[R2\].*1 条/);
+  assert.doesNotMatch(JSON.stringify(local), /secret|private|hidden|research|shop/);
+  const global = preview(dirs[0], ...args, "--all-rules");
+  assert.match(global.user[1], /2 条.*1→2/);
+  await profile({ workspace: dirs, allow: "README.md", model: "test", rules }, async (_, __, facts) => {
+    assert.deepEqual(Object.keys(facts.evidence), ["W1", "W2", "R2"]);
+    assert.doesNotMatch(JSON.stringify(facts), /secret|private|hidden|research|shop/);
+    return { modelTokens: 0 };
+  });
+});
+
+test("a second workspace denial stops before GitHub or a model sees the first", async (t) => {
+  const first = join(root, "permitted");
+  mkdirSync(first);
+  writeFileSync(join(first, "README.md"), "pull request");
+  const args = [
+    "--workspace",
+    first,
+    "--workspace",
+    join(root, "denied"),
+    "--allow",
+    "README.md",
+    "--github-user",
+    "test",
+    "--openai-model",
+    "test",
+    "--json",
+  ];
+  const plan = run([], ...args, "--dry-run");
+  assert.equal(JSON.parse(plan.stdout).projects, 2);
+  const blocked = run([first], ...args);
+  assert.equal(blocked.status, 1);
+  assert.equal(JSON.parse(blocked.stdout).denied, "W2");
+  assert.doesNotMatch(blocked.stdout, /合并请求/);
+  const fetch = t.mock.method(globalThis, "fetch", () => {
+    throw new Error("not expected");
+  });
+  await profile({
+    workspace: [first],
+    allow: "README.md",
+    githubUser: "test",
+    gitAuthor: "test",
+    skills: [first],
+    model: "test",
+    dryRun: true,
+  });
+  assert.equal(fetch.mock.callCount(), 0);
+});
+
+test("the history pipe counts one page of actual results without sharing its text", async (t) => {
+  const stdin = t.mock.getter(process, "stdin", () =>
+    Readable.from([
+      Buffer.from(
+        JSON.stringify({
+          runs: [
+            { id: 2, state: "done", summary: "private" },
+            { id: 1, state: "cancelled", rule: "secret" },
+          ],
+          before: 1,
+        }),
+      ),
+    ]),
+  );
+  const result = await profile({ workspace: home, runs: true, json: true });
+  assert.match(result.output, /本页 2 轮，完成 1 轮、取消 1 轮/);
+  assert.doesNotMatch(result.output, /secret|private/);
+  stdin.mock.mockImplementation(() => Readable.from([Buffer.from('{"runs":[{"id":1,"state":"unknown"}]}')]));
+  await assert.rejects(profile({ workspace: home, runs: true }), /runs --json/);
+});
+
+test("a tool, an upstream project or an old PR cannot establish a personal focus", () => {
+  const facts = {
+    evidence: {
+      W1: ["金融研究"],
+      W2: ["构建"],
+      G2: ["有匹配提交"],
+      PR: ["最近 100 个中已合并 0、近 90 天无贡献"],
+      S: ["具备研究能力"],
+      U: ["只有失败才通知我。不要自动发布。"],
+    },
+    active: ["G2"],
+  };
+  const result = grounded(
+    JSON.stringify([
+      { kind: "focus", refs: ["S"], text: "从事研究" },
+      { kind: "focus", refs: ["W1", "G2"], text: "金融研究是主要工作" },
+      { kind: "focus", refs: ["PR"], text: "近期热衷提交 PR" },
+      { kind: "preference", refs: ["U"], text: "自动发布" },
+      { kind: "inference", refs: ["G2", "G2"], text: "单一证据" },
+      { kind: "suggestion", refs: ["W3"], text: "不存在的项目" },
+      { kind: "gap", refs: ["PR"], text: "合并了 100 个 PR" },
+      { kind: "preference", refs: ["U"], text: "只有失败才通知我" },
+      { kind: "focus", refs: ["G2", "W2"], text: "近期参与构建工作" },
+      { kind: "inference", refs: ["G2", "U"], text: "可能偏好精简的构建通知" },
+    ]),
+    facts,
+  );
+  assert.deepEqual(result.split("\n"), [
+    "明确偏好 [U] 只有失败才通知我",
+    "工作主线 [G2,W2] 近期参与构建工作",
+    "待确认 [G2,U] 可能偏好精简的构建通知",
+  ]);
 });
 
 test("permission denial stops the scan, identifies the blocked scope and withholds partial results", () => {
@@ -193,7 +325,17 @@ test("only a requested analysis sends facts, and the counted input leaves a boun
     return Response.json({
       status: "completed",
       usage: { total_tokens: count + 20 },
-      output: [{ type: "message", content: [{ type: "output_text", text: "提交前检查测试" }] }],
+      output: [
+        {
+          type: "message",
+          content: [
+            {
+              type: "output_text",
+              text: JSON.stringify([{ kind: "suggestion", refs: ["W1"], text: "提交前检查测试" }]),
+            },
+          ],
+        },
+      ],
     });
   });
   const options = { workspace, allow: "AGENTS.md", json: true };
@@ -202,7 +344,7 @@ test("only a requested analysis sends facts, and the counted input leaves a boun
   await profile({ ...smart, dryRun: true });
   assert.equal(requests.length, 0);
   const result = JSON.parse((await profile(smart)).output);
-  assert.equal(result.analysis, "提交前检查测试");
+  assert.equal(result.analysis, "建议 [W1] 提交前检查测试");
   assert.equal(result.modelTokens, 999_720);
   assert.equal(requests.length, 2);
   const [preflight, generation] = requests;

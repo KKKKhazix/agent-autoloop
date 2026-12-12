@@ -77,16 +77,27 @@ Anything the agent can handle alone takes the auto-loop at the top of the diagra
 
 ### Preview tasks that fit your project (optional)
 
-**By default, analysis runs locally without network or model calls.** The first command lists the files you can choose from. The second reads only the two you named. Add `--dry-run` to preview a selection. Neither preview checks whether the files exist.
+**By default, analysis runs locally without network or model calls.** The first command lists the files you can choose from. The second reads only the two you named. With no sources selected or with `--dry-run`, you get a preview without file checks or network calls. Permissions apply only to this run and aren't saved.
 
 ```bash
 agent-autoloop profile init --workspace .
 agent-autoloop profile init --workspace . --allow package.json,AGENTS.md --budget 1024
 ```
 
-`--allow` reads files from the fixed list at the workspace root in the order you give. Add `--rules <path to rules.json>` to read that file last and summarize tasks for this directory. With `--rules` alone, only the rules file is read. Reads are capped at 32 KiB per file and 128 KiB in total. Missing files, links and oversized files are reported and skipped. Access denial stops the command immediately (exit code 1) without retrying, trying another file, requesting more privileges or printing a partial profile.
+**To look across projects**, repeat `--workspace` for up to 16 directories. Choose files from the fixed list (including `requirements.txt`) with `--allow`. The command reads the same selection in order at each workspace root. For multiple projects, try `--budget 8192`. Replace the example paths and author below.
 
-**For suggestions tailored to your goals**, `--openai-model <model>` authorizes sending locally extracted project features and rule statistics to the OpenAI API. File contents, absolute paths and command text stay local. This requires `OPENAI_API_KEY` and may incur API charges. Add `--brief-stdin` to also send a brief from stdin (up to 4 MiB, omit secrets). To send just the brief without reading project files, set `MODEL` to your chosen model name and run the following.
+```bash
+agent-autoloop profile init --workspace /home/lin/shop --workspace /home/lin/reports \
+  --allow README.md,requirements.txt --git-author lin@example.com --budget 8192
+```
+
+- `--git-author <name or email>` allows local Git to count that author's non-merge commits over the last 90 days. Only `--github-user <login>` authorizes a separate network request to GitHub for that user's public PRs.
+- `--rules <path to rules.json>` summarizes rules for the selected directories. Add `--all-rules` for a separate summary of all rules and how they trigger one another. A configured rule may never have run. To summarize one page of run statuses, add `--runs-stdin` and pipe in the output of `agent-autoloop runs --json`. `--attempts <worker runs directory>` counts rounds and attempts from directory names like `17-2` only.
+- Repeat `--skills <directory>` to identify possible capabilities from top-level folder names. These give no evidence of actual use.
+
+Workspace and rules files are capped at 32 KiB each and 128 KiB in total. Missing files, links and oversized files are reported and skipped. Access denial stops the command immediately (exit code 1) without retrying, trying another file, requesting more privileges or printing a partial profile.
+
+**For suggestions tailored to your goals**, only `--openai-model <model>` authorizes sending de-identified statistics and features to the OpenAI API. File contents, absolute paths and command text stay local. This requires `OPENAI_API_KEY` and may incur API charges. The model cites numbered evidence and separates work priorities, preferences, inferences and next steps. Add `--brief-stdin` to also send your brief (up to 4 MiB, omit secrets). It can't be combined with `--runs-stdin`. To send just the brief without reading project files, set `MODEL` to your chosen model name and run the following.
 
 ```bash
 printf '%s\n' 'Track my PRs, report only new failures and ask before replying to reviews.' | agent-autoloop profile init --workspace . --openai-model "$MODEL" --brief-stdin --max-tokens 10000

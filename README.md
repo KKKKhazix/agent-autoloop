@@ -75,16 +75,27 @@ Agent 结束了这一轮，问了你一个问题。它现在不占进程、不�
 
 ### 先看看这个项目适合配哪些任务（可选）
 
-**默认只在本机分析，不联网、不调用模型。** 第一条列出可选文件，第二条只读你点名的两份。加 `--dry-run` 可预览选了哪些文件。两种预览都不查文件是否存在。
+**默认只在本机分析，不联网、不调用模型。** 第一条列出可选文件，第二条只读你点名的两份。未指定资料来源或加了 `--dry-run` 时，只预览范围，不查文件是否存在，也不联网。授权只对本次有效，不保存。
 
 ```bash
 agent-autoloop profile init --workspace .
 agent-autoloop profile init --workspace . --allow package.json,AGENTS.md --budget 1024
 ```
 
-`--allow` 从固定清单中选工作区根目录的文件，按列出的顺序读。加 `--rules <rules.json 路径>` 会在最后读这份规则，汇总适用于该目录的任务。只给 `--rules` 就只读这份规则。每份最多读 32 KiB，合计最多 128 KiB。缺失、链接或超限的文件会列明原因并跳过。遇到权限拒绝立即停止（退出码 1），不重试、不换文件、不提权，也不输出半份画像。
+**想一起看几个项目**，可以重复写 `--workspace`，最多 16 个目录。`--allow` 从固定清单（含 `requirements.txt`）中选文件，每个项目都按同一顺序读根目录下的这些文件。多项目建议用 `--budget 8192`。下面的路径和作者是示例。
 
-**想让模型结合你的目标给建议时**，用 `--openai-model <模型名>` 授权将本地提取的项目特征和规则统计发给 OpenAI API。不会发送文件原文、绝对路径或命令内容。需要设置 `OPENAI_API_KEY`，可能产生 API 费用。加 `--brief-stdin` 会把你从标准输入提供的说明一并发出（最多 4 MiB，请勿包含秘密）。也可以像下面这样只发说明，不读项目文件，`MODEL` 填你选择的模型名。
+```bash
+agent-autoloop profile init --workspace /home/lin/shop --workspace /home/lin/reports \
+  --allow README.md,requirements.txt --git-author lin@example.com --budget 8192
+```
+
+- `--git-author <作者名或邮箱>` 允许用本地 Git 统计近 90 天该作者的非合并提交。另加 `--github-user <登录名>` 才会联网向 GitHub 查询该用户的公开 PR。
+- `--rules <rules.json 路径>` 汇总适用于所选目录的规则，加 `--all-rules` 会另列整份规则和触发关系。配了规则不代表跑过。加 `--runs-stdin` 并通过管道传入 `agent-autoloop runs --json` 的输出，可汇总这一页的轮次状态。`--attempts <Worker 的 runs 目录>` 只按形如 `17-2` 的目录名统计轮次和尝试次数。
+- `--skills <技能目录>` 可重复。只看第一层目录名，列出可能具备的能力，无法判断是否用过。
+
+项目文件和规则每份最多读 32 KiB，合计最多 128 KiB。缺失、链接或超限的文件会列明原因并跳过。遇到权限拒绝立即停止（退出码 1），不重试、不换文件、不提权，也不输出半份画像。
+
+**想让模型结合你的目标给建议时**，只有加 `--openai-model <模型名>` 才会把去掉身份标识的统计和特征发给 OpenAI API，不发文件原文、绝对路径或命令内容。需要设置 `OPENAI_API_KEY`，可能产生 API 费用。模型按证据编号区分工作主线、偏好、推测和待办。加 `--brief-stdin` 会把你提供的说明一并发出（最多 4 MiB，请勿包含秘密，不能与 `--runs-stdin` 同用）。也可以像下面这样只发说明，不读项目文件，`MODEL` 填你选择的模型名。
 
 ```bash
 printf '%s\n' '跟进我的 PR，只报新失败，回复评审前先问我。' | agent-autoloop profile init --workspace . --openai-model "$MODEL" --brief-stdin --max-tokens 10000
