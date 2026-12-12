@@ -13,7 +13,7 @@ const RECEIPT_FIELDS = ["ask", "notice", "resolve", "later", "events"];
 // body carried in an event's detail, is never the end of the block.
 const BLOCK = /(?<=^|\n)[ \t]*```agent-autoloop[ \t]*\r?\n((?:[^\n]*\n)*?)[ \t]*```[ \t]*(?=\r?\n|$)/g;
 const JSON_BLOCK = /(?<=^|\n)[ \t]*```json[ \t]*\r?\n((?:[^\n]*\n)*?)[ \t]*```[ \t]*(?=\r?\n|$)/g;
-const OPENED = /(?<=^|\n)[ \t]*```agent-autoloop[ \t]*\r?\n/;
+const OPENED = /(?<=^|\n)[ \t]*```agent-autoloop[ \t]*(?:\r?\n|$)/;
 const unique = <T>(items: T[]) => [...new Set(items)];
 
 /** The last receipt block in what an Agent said, as it wrote it, for a run keeping one its last turn left out. */
@@ -119,7 +119,8 @@ export function fit(text: string, limit: number) {
 /** How the run ended is on the first line; what it wants of the hub in its last receipt. */
 export function readMessage(said: string): Message {
   const blocks = [...said.matchAll(BLOCK)];
-  const lines = said.replace(BLOCK, "").split("\n");
+  const outside = said.replace(BLOCK, "");
+  const lines = outside.split("\n");
   const firstLine = lines.map((line) => line.trim()).find(Boolean) ?? "";
   const first = firstLine
     .replace(/^[#>*\s]+/, "")
@@ -133,7 +134,8 @@ export function readMessage(said: string): Message {
   if (failed) message = { outcome: "failed", error: rest(failed) || "没说原因" };
   else if (nothing) message = { outcome: "nothing", summary: rest(nothing) };
   const block = blocks.at(-1)?.[1];
-  if (block === undefined && OPENED.test(said)) {
+  // An opening left after removing the complete blocks can be a correction to the last one.
+  if (OPENED.test(outside)) {
     return { ...message, problem: "回执的代码块没有结尾：结尾的 ``` 要单独占一行" };
   }
   if (block === undefined) {
