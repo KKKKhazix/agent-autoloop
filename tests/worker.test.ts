@@ -14,7 +14,8 @@
 // taken as told when the telling failed, tried without end, or not told again after it came back and went away again.
 // Session-cumulative usage must become per-launch deltas, including after a worker restart.
 // A shell replacing itself with the final move must not lose its identity before the exit file is published.
-// A failed or timed-out receipt repair must preserve the original business outcome; cancellation must reap a child
+// A failed or timed-out receipt repair must preserve the original business outcome and pass on a quota reset only
+// when that outcome was failure; cancellation must reap a child
 // ignoring SIGTERM even after restart; adding usage must not turn a missing price into a reported zero.
 // A plugin that can't read what it printed, or gives back nothing, ends the worker, holds the run for ever, counts a run still
 // going as ended, or starts its prompt again in a new session, whether the run ended or vanished; or hands in a session made
@@ -654,6 +655,37 @@ test("a session that can't be gone on in starts a new one, once", async () => {
     failing.starts.every(({ session }) => session === "old"),
     "nothing made up here is handed in as started",
   );
+});
+
+test("a quota-limited receipt repair reports the reset only with a failed business result", async () => {
+  const resets = "2026-11-06T05:50:00.000Z";
+  for (const [original, limitedUntil, outcome, expected] of [
+    ["已完成", resets, "done", undefined],
+    ["没事可做：已处理", resets, "nothing", undefined],
+    ["没跑成：连接断了", "1:50pm", "failed", undefined],
+    ["没跑成：连接断了", resets, "failed", resets],
+  ] as const) {
+    const hub = fakeHub();
+    const given = job({ use: "naive" });
+    const { run, attempt, token } = given;
+    const dir = join(home, "worker", "runs", `${run}-${attempt}`);
+    mkdirSync(dir, { recursive: true });
+    const session = "original";
+    const entry = { run, attempt, token, job: given, turn: 2, repairs: 1, session, resume: session };
+    writeFileSync(join(dir, "entry.json"), JSON.stringify(entry));
+    const text = `${original}\n${FENCE}agent-autoloop\n{ bad\n${FENCE}\n`;
+    writeFileSync(join(dir, "stdout-1.log"), JSON.stringify({ session, text }));
+    writeFileSync(join(dir, "stdout-2.log"), JSON.stringify({ error: "hit your limit", limitedUntil }));
+    writeFileSync(join(dir, "exit-2"), "0");
+    const w = worker(hub);
+    await w.tick();
+    await w.tidy();
+    const result = resultOf(hub, given);
+    assert.equal(result.outcome, outcome);
+    if (outcome === "failed") assert.equal(result.error, "连接断了");
+    assert.match(result.notice[0].text, /hit your limit/);
+    assert.equal(result.limitedUntil, expected);
+  }
 });
 
 test("an agent out of quota says until when, and no new session is started for it", async () => {
