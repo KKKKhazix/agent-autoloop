@@ -60,9 +60,9 @@ function limitedUntil(error: string | undefined) {
   let when = Date.parse(at.replace(/(\d)(st|nd|rd|th),/i, "$1,"));
   const now = Date.now();
   if (clock) {
+    // Only a reset on Codex's own today is given as a time alone: one already past is over, not tomorrow's.
     const today = new Date(now);
     today.setHours((Number(clock[1]) % 12) + (clock[3].toUpperCase() === "PM" ? 12 : 0), Number(clock[2]), 0, 0);
-    if (now - today.getTime() >= 60_000) today.setDate(today.getDate() + 1);
     when = today.getTime();
   }
   return { limitedUntil: new Date(Number.isNaN(when) ? now + 60 * 60_000 : when).toISOString() };
