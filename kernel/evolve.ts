@@ -64,6 +64,10 @@ export function initialize(db: DatabaseSync) {
   ready.add(db);
 }
 function indexProjection(db: DatabaseSync) {
+  db.exec(`CREATE INDEX IF NOT EXISTS projection_runs_created_at
+    ON projections(collection,${field("created_at")}) WHERE collection='runs';
+    CREATE INDEX IF NOT EXISTS projection_events_received_at
+    ON projections(collection,${field("received_at")}) WHERE collection='events';`);
   // Including collection prevents the planner preferring a collection-wide primary-key scan for IN predicates.
   db.exec(
     "CREATE INDEX IF NOT EXISTS projection_delivery_due ON projections(collection,json_extract(data,'$.given_up'),key) WHERE collection='deliveries' AND json_extract(data,'$.not_before') IS NOT NULL",

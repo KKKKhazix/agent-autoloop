@@ -53,14 +53,22 @@ const SPENDING = `SELECT COUNT(*) AS rounds,
   COUNT(*) - COUNT(json_extract(usage, '$.cost')) AS missingCost
   FROM runs WHERE finished_at >= ? AND (claimed_at IS NOT NULL OR usage IS NOT NULL)`;
 
+// Count today's completions through the finished_at index, separately from the all-time totals.
 const COUNTS = `
-  SELECT rule, agent, state, COUNT(*) AS count,
-    SUM(CASE WHEN state = 'queued' AND attempts > 0 THEN 1 ELSE 0 END) AS retrying,
-    SUM(CASE WHEN state = 'done' AND finished_at >= ? THEN 1 ELSE 0 END) AS today,
-    COALESCE(SUM(json_extract(usage, '$.input')), 0) AS input,
-    COALESCE(SUM(json_extract(usage, '$.output')), 0) AS output,
-    COALESCE(SUM(json_extract(usage, '$.cost')), 0) AS cost
-  FROM runs GROUP BY rule, agent, state`;
+  WITH counts AS (
+    SELECT rule, agent, state, COUNT(*) AS count,
+      SUM(CASE WHEN state = 'queued' AND attempts > 0 THEN 1 ELSE 0 END) AS retrying,
+      COALESCE(SUM(json_extract(usage, '$.input')), 0) AS input,
+      COALESCE(SUM(json_extract(usage, '$.output')), 0) AS output,
+      COALESCE(SUM(json_extract(usage, '$.cost')), 0) AS cost
+    FROM runs GROUP BY rule, agent, state
+  ), done_today AS (
+    SELECT rule, agent, COUNT(*) AS today
+    FROM runs WHERE finished_at >= ? AND state = 'done' GROUP BY rule, agent
+  )
+  SELECT counts.*, COALESCE(done_today.today, 0) AS today
+  FROM counts LEFT JOIN done_today
+    ON counts.state = 'done' AND counts.rule IS done_today.rule AND counts.agent IS done_today.agent`;
 
 // Start from this run's links; scanning events in ID order would revisit the whole history for each run.
 const EVENTS_OF_RUN = `
