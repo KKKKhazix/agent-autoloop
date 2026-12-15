@@ -178,6 +178,8 @@ OpenClaw 的 `agent exec` 每次默认最多跑 600 秒，到点就算失败；�
 
 **交付流水线。** 配好交付规则后，给 GitHub PR 打上 `deliver` 标签后，它会自己跟进到上线：**审代码 → 等 CI → 合并 PR → 等部署 → 核对线上版本**。审查可以按写代码的 Agent 指定，也可以让多个项目共用一份策略。审查和交付配置只从 `main` 读取，绝不在接单电脑上检出或运行 PR 里的代码；排队、并发和重试直接复用内核。
 
+用 `poll.ts --dispatch owner/app owner/another` 轮询多个仓库时，每轮最多交回 100 个事件。超过上限时，各仓库轮流出一条，分多轮交完再从头读。请保持 `AGENT_AUTOLOOP_HOME` 下的 `worker/delivery-poll/` 目录可写，接单电脑按仓库列表及顺序保存下一页的页码。中台按事件编号去重。详见[交付流水线配置](skills/agent-autoloop/SKILL.md#交付流水线)。
+
 **写自己的插件。** 从 [Agent](examples/plugins/hello-agent/agent.ts)、[通道](examples/plugins/hello-channel/channel.ts)、[事件](examples/plugins/hello-source/source.ts) 三个可运行的最小模板开始，见[插件开发说明](docs/plugins.md)。要让 Agent 操作网页，先看[浏览器接入](docs/plugins.md#浏览器接入)。命令行和 [MCP](skills/agent-autoloop/SKILL.md#mcp-与密钥撤销) 也能查看和回答卡片。
 
 ## 内核的四个机制

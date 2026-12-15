@@ -180,6 +180,8 @@ Agents that speak ACP connect with `use: "acp"` and can go on in the same sessio
 
 **Delivery pipeline.** Once delivery rules are configured, the `deliver` label takes a GitHub PR through review, CI, merge, deployment, and live-version verification. Projects can choose reviewers per authoring agent or share a policy. Delivery reads trusted settings from main and reviews a read-only snapshot on the worker.
 
+For multiple repositories, `poll.ts --dispatch owner/app owner/another` returns up to 100 events per poll. If there are more, the worker takes one event from each repository in turn and cycles through the resulting pages. Keep `worker/delivery-poll/` under `AGENT_AUTOLOOP_HOME` writable so the worker can save the next page number for each ordered list of repositories. The hub deduplicates repeated events by ID. See the [delivery guide](skills/agent-autoloop/SKILL.md#交付流水线).
+
 **Write your own.** Start from the runnable [agent](examples/plugins/hello-agent/agent.ts), [channel](examples/plugins/hello-channel/channel.ts), and [event](examples/plugins/hello-source/source.ts) templates and the [plugin guide](docs/plugins.md). For web tasks, read [browser access](docs/plugins.md#浏览器接入) first. The CLI and [MCP](skills/agent-autoloop/SKILL.md#mcp-与密钥撤销) can also inspect and answer cards.
 
 ## Four kernel mechanisms
