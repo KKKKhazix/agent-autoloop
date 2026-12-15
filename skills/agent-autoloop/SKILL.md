@@ -216,10 +216,6 @@ gh api repos/owner/app/statuses/<完整提交编号> -f context=delivery-agent/<
 
 对应的轮询命令用 `poll.ts --dispatch owner/app owner/another`。规则按 `delivery.owner.app.pr`、`delivery.owner.app.issue` 和 `delivery.owner.app.unacknowledged` 路由给固定的仓库，其中最后一种在退回半小时仍无人接手时触发。同组设置 `parallel` 控制总体并发，每个项目规则可按需设置 `maxActive`（如 1 到 3）；同仓库多个 PR 的审查、首次检查和发布跟踪会并行执行，只有最终同步与合并阶段按仓库串行加锁。
 
-多仓轮询每轮最多交回 100 个事件。合计不超过 100 个时按命令里的仓库顺序交回。超过时，轮流从每个仓库取一条，排好后每轮交一页，最后一页交完再从头读。例如两个仓库分别有 100 和 1 个事件，从第一页开始，第一轮交回 99 和 1 个，第二轮补上第一仓剩下的 1 个。事件编号不变，重读由中台去重。
-
-接单电脑在 `AGENT_AUTOLOOP_HOME` 下的 `worker/delivery-poll/` 按仓库列表及顺序记下一页的页码。保持目录可写，使用同一条命令连续轮询。丢失页码会从头读，写不进去时会在标准错误中提示，下轮可能重复同一页。
-
 中台停机时，可以在原接单机器上先确认同一项目的交付已停稳，再用可信安装目录的 `node plugins/delivery/run.ts owner/app --pr 123` 加原规则中的审查和合并参数，处理已打 `deliver` 的 PR。它直接读 GitHub 当前状态并使用相同检查。中台不可达时省略通知和看板命令。手动交付期间保持自动派单暂停，完毕后再恢复接单。
 
 项目 Ship 只在 main 的 push 上运行，检出完整历史（checkout 的 `fetch-depth: 0`），然后调用这个仓库的 Action。把下面的占位提交换成发布后核实的完整 SHA：
