@@ -4,7 +4,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
-import { commandLine, findOnPath, POWERSHELL } from "../host/command.ts";
+import { commandLine, POWERSHELL } from "../host/command.ts";
 
 function cachedJob() {
   const source = path.join(import.meta.dirname, "turn-job.cs");
@@ -48,13 +48,6 @@ function cachedJob() {
   return existsSync(executable) ? executable : undefined;
 }
 
-function jobShell() {
-  const installed = path.join(process.env.ProgramFiles ?? "C:\\Program Files", "PowerShell", "7", "pwsh.exe");
-  if (existsSync(installed)) return installed;
-  const pwsh = findOnPath("pwsh.exe", [".exe"]);
-  return pwsh && path.isAbsolute(pwsh) ? pwsh : POWERSHELL;
-}
-
 if (process.argv[2] === "--supervise") {
   // The helper stays in Node's Windows job, so killing this supervisor also closes the helper's job and the Agent tree.
   const job = cachedJob();
@@ -73,7 +66,7 @@ if (process.argv[2] === "--supervise") {
         "-Marker",
         process.argv[4],
       ];
-  const child = spawn(job ?? jobShell(), args, { stdio: "inherit", windowsHide: true });
+  const child = spawn(job ?? POWERSHELL, args, { stdio: "inherit", windowsHide: true });
   child.on("error", (error) => {
     console.error(error.message);
     process.exit(1);
