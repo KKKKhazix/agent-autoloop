@@ -895,6 +895,25 @@ test("ETag 304 responses reuse cached bodies and merge lock serializes callers w
   assert.notEqual(trace[0].slice(0, 1), trace[2].slice(0, 1));
 });
 
+test("a merge lock owner cannot release a replacement lock", async () => {
+  const { createMergeLock } = await import("../plugins/delivery/merge-lock.ts");
+  const lockRoot = join(root, "replacement-lock");
+  const lockDir = join(lockRoot, "example--app.lock");
+  const ownerFile = join(lockDir, "owner.json");
+  const lock = createMergeLock("example/app", lockRoot);
+
+  await lock(async () => {
+    const owner = JSON.parse(readFileSync(ownerFile, "utf8"));
+    assert.equal(typeof owner.token, "string");
+    rmSync(lockDir, { recursive: true });
+    mkdirSync(lockDir);
+    writeFileSync(ownerFile, JSON.stringify({ pid: process.pid, at: Date.now(), token: "replacement" }));
+  });
+
+  assert.equal(JSON.parse(readFileSync(ownerFile, "utf8")).token, "replacement");
+  rmSync(lockDir, { recursive: true });
+});
+
 test("github and pages handle real gh api exit code 1 with HTTP 304 Not Modified from cache", async () => {
   const cacheDir = join(root, "etag-304-exit1");
   answers({
