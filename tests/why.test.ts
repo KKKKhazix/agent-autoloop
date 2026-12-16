@@ -261,6 +261,8 @@ test("why keeps a parent's receipt out of the run triggered by its event", async
     },
     at + 5000,
   );
+  const queuedRun = rows(hub.getView(), "runs", { rule: "安排发货", state: "queued" })[0]!;
+  const queued = await cli("why", String(queuedRun.id));
   const child = hub.claimNext("mac-mini", "child", at + 6000)!;
   const claimed = await cli("why", String(child.run));
   hub.finish(child.run, child.token, { outcome: "failed", error: "发货超时" }, at + 7000);
@@ -272,8 +274,10 @@ test("why keeps a parent's receipt out of the run triggered by its event", async
   assert.match(own, /发出事件：.*order\.done.*order-101/);
   assert.match(own, /发出事件：.*order\.audit.*audit-101/);
   assert.match(own, /结案：缺货；已补货/);
-  assert.match(claimed, /触发事件：.*order\.done.*order-101/);
-  assert.doesNotMatch(claimed, /本次未完成|安排复查|PARENT-CHECK|发出事件|order\.audit|结案|缺货/);
+  for (const beforeFinish of [queued, claimed]) {
+    assert.match(beforeFinish, /触发事件：.*order\.done.*order-101/);
+    assert.doesNotMatch(beforeFinish, /本次未完成|安排复查|PARENT-CHECK|发出事件|order\.audit|结案|缺货/);
+  }
   const finished = await cli("why", String(child.run));
   assert.match(finished, /本次未完成：发货超时；重试时间/);
   assert.match(finished, /结束：已发货/);
