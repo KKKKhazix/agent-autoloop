@@ -462,10 +462,7 @@ test("someone else's webhook distinguishes signatures, malformed input and adapt
   assert.ok(!refused.text.includes("hook-secret"));
 
   const malformed = "{not json";
-  assert.equal(
-    (await call("/v1/in/hooks", { raw: malformed, headers: { "x-sign": sign(malformed) } })).status,
-    400,
-  );
+  assert.equal((await call("/v1/in/hooks", { raw: malformed, headers: { "x-sign": sign(malformed) } })).status, 400);
 
   const broken = JSON.stringify({ result: "throws" });
   const errors: unknown[][] = [];
