@@ -6,7 +6,8 @@
 // a cookie or a sign-in opens anything; someone other than the owner reads everything, answers, resolves or stops; looking
 // at a card's link answers it; a card's words run as markup or the page loads a script; Enter in the text box picks the
 // first option; a card link answers more than its card; a notice's note is made mandatory; a webhook with a bad signature is
-// taken, or one without an adapter; a webhook's secret leaks into anything it returns; the owner's key opens the worker's
+// taken, or malformed input and an adapter failure are both called authentication failures, or one without an adapter; a
+// webhook's secret leaks into anything it returns; the owner's key opens the worker's
 // door; a page other than a card's exists; a card's link still answers or shows the card after its week, or sends you to a
 // command that doesn't work; a link opens when no channel takes links; a channel isn't told which matter a card is about,
 // so a task sent in one chat can't be answered in that chat; an empty or malformed choice selects an option.
@@ -29,6 +30,7 @@ export default function ({ headers, body, secret }) {
   const given = String(headers["x-sign"] ?? "");
   if (given.length !== sign.length || !timingSafeEqual(Buffer.from(given), Buffer.from(sign))) throw new Error("bad signature");
   const parsed = JSON.parse(body);
+  if (parsed.result === "throws") throw new Error("source exploded");
   if (parsed.result === "object") return {};
   if (parsed.result === "promise") return Promise.resolve([]);
   if (parsed.result === "rejected") return Promise.reject(new Error("async source failed"));
@@ -437,7 +439,7 @@ test("a card's link takes words of your own, and a notice takes a line of its ow
   assert.equal(stored(long.id).state, "open", "too long is refused, not cut short");
 });
 
-test("someone else's webhook goes through its source's adapter: signed, or not taken", async () => {
+test("someone else's webhook distinguishes signatures, malformed input and adapter failures", async () => {
   const items = JSON.stringify({
     items: [
       { id: "h1", type: "push.done", subject: "main" },
@@ -458,6 +460,27 @@ test("someone else's webhook goes through its source's adapter: signed, or not t
   const refused = await call("/v1/in/hooks", { raw: items, headers: { "x-sign": "sha256=00" } });
   assert.equal(refused.status, 401);
   assert.ok(!refused.text.includes("hook-secret"));
+
+  const malformed = "{not json";
+  assert.equal(
+    (await call("/v1/in/hooks", { raw: malformed, headers: { "x-sign": sign(malformed) } })).status,
+    400,
+  );
+
+  const broken = JSON.stringify({ result: "throws" });
+  const errors: unknown[][] = [];
+  const original = console.error;
+  console.error = (...args) => errors.push(args);
+  try {
+    const failed = await call("/v1/in/hooks", { raw: broken, headers: { "x-sign": sign(broken) } });
+    assert.equal(failed.status, 500);
+    assert.deepEqual(failed.json, { error: "中台出错了" });
+    assert.ok(!failed.text.includes("source exploded"));
+  } finally {
+    console.error = original;
+  }
+  assert.ok(errors.some(([error]) => String(error).includes("source exploded")));
+
   assert.equal((await call("/v1/in/app", { raw: items })).status, 404, "a source without an adapter takes no webhooks");
   assert.equal((await call("/v1/in/nowhere", { raw: items })).status, 404);
 });
