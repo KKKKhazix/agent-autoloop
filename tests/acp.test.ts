@@ -393,10 +393,9 @@ test("ACP cancels a permission request whose options are malformed", () => {
     [valid, null],
   ];
   for (const options of malformed) {
-    assert.deepEqual(
-      permission({ access: "full", cwd: home } as any, { options, toolCall: { kind: "execute" } }),
-      { outcome: "cancelled" },
-    );
+    assert.deepEqual(permission({ access: "full", cwd: home } as any, { options, toolCall: { kind: "execute" } }), {
+      outcome: "cancelled",
+    });
   }
 });
 
