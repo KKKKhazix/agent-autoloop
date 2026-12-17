@@ -1,13 +1,20 @@
 // Per-repository advisory merge lock on the local host: lets multiple PRs review, run initial checks, and wait for
 // Ship concurrently, while serializing only the brief final sync -> check -> merge gate for the same repository.
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 const STALE_MS = 40 * 60_000;
 const RETRY_MS = 500;
+
+// Windows refuses to make a folder at a path whose old folder another waiter is still looking at as it is removed:
+// that path is taken for the moment, the same as one that exists.
+const taken = (error: unknown) => {
+  const code = (error as NodeJS.ErrnoException).code;
+  return code === "EEXIST" || (process.platform === "win32" && code === "EPERM");
+};
 
 type Owner = { pid?: number; at?: number; token?: string };
 
@@ -44,18 +51,27 @@ function isStale(lockDir: string, ownerFile: string, now: number): boolean {
   }
 }
 
-function reclaim(lockDir: string, ownerFile: string): void {
-  // Recheck after winning the EEXIST race. Another waiter may already have replaced the stale lock.
-  if (!isStale(lockDir, ownerFile, Date.now())) return;
-  const quarantined = `${lockDir}.stale-${process.pid}-${randomUUID()}`;
+// Judging a lock stale and removing it are two steps, so two waiters doing both at once could remove the lock one of them
+// has just taken. Only the waiter holding the guard does them, so the one it removes is the stale one it judged.
+function reclaim(lockDir: string, ownerFile: string): boolean {
+  const guard = `${lockDir}.reclaim`;
   try {
-    // Renaming the directory elects one reclaimer without exposing a delete-then-create window.
-    renameSync(lockDir, quarantined);
+    mkdirSync(guard, { mode: 0o700 });
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-    throw error;
+    if (!taken(error)) throw error;
+    // Nobody holds the guard for longer than a few calls; one this old was left by a waiter that died holding it.
+    try {
+      if (Date.now() - statSync(guard).mtimeMs > 10_000) rmSync(guard, { recursive: true, force: true });
+    } catch {}
+    return false;
   }
-  rmSync(quarantined, { recursive: true, force: true });
+  try {
+    if (!isStale(lockDir, ownerFile, Date.now())) return false;
+    rmSync(lockDir, { recursive: true, force: true });
+    return true;
+  } finally {
+    rmSync(guard, { recursive: true, force: true });
+  }
 }
 
 export function createMergeLock(repo: string, root = join(homedir(), ".cache/agent-autoloop-delivery-locks")) {
@@ -72,11 +88,8 @@ export function createMergeLock(repo: string, root = join(homedir(), ".cache/age
         writeFileSync(ownerFile, JSON.stringify({ pid: process.pid, at: Date.now(), token }), { mode: 0o600 });
         acquired = true;
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-        if (isStale(lockDir, ownerFile, Date.now())) {
-          reclaim(lockDir, ownerFile);
-          continue;
-        }
+        if (!taken(error)) throw error;
+        if (isStale(lockDir, ownerFile, Date.now()) && reclaim(lockDir, ownerFile)) continue;
         if (signal?.deadline && Date.now() > signal.deadline) {
           throw new Error("等待同仓库合并队列超时，稍后重试");
         }
