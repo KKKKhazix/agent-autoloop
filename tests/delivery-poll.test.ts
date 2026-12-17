@@ -1,5 +1,5 @@
-// A full first repository can hide every later one forever. Always reserving a slot for the second would
-// instead hide the tail of the first. Rereading either must not dispatch the same label twice.
+// A full first repository hides every later one, round after round; a repository that can't be read takes the others
+// with it; dispatching changes the ids, types or order of a single repository's poll.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
@@ -34,11 +34,11 @@ require("node:child_process").execFile = (program, [verb, endpoint], options, do
 require("node:module").syncBuiltinESMExports();`,
 );
 
-function run(sizes: Record<string, number>, { dispatch = true, directory = home, warning = /^$/ } = {}) {
+function run(sizes: Record<string, number>, { dispatch = true, warning = /^$/ } = {}) {
   const args = ["--require", fake, poll, ...(dispatch ? ["--dispatch"] : []), ...Object.keys(sizes)];
   const { status, stdout, stderr } = spawnSync(process.execPath, ["--disable-warning=ExperimentalWarning", ...args], {
     encoding: "utf8",
-    env: { PATH: "", AGENT_AUTOLOOP_HOME: directory, AGENT_AUTOLOOP_GH_CACHE: "", REPOSITORIES: JSON.stringify(sizes) },
+    env: { PATH: "", AGENT_AUTOLOOP_HOME: home, AGENT_AUTOLOOP_GH_CACHE: "", REPOSITORIES: JSON.stringify(sizes) },
   });
   assert.equal(status, 0, stderr);
   assert.match(stderr, warning);
@@ -49,7 +49,7 @@ function run(sizes: Record<string, number>, { dispatch = true, directory = home,
 }
 
 for (const count of [99, 100]) {
-  test(`--dispatch reaches all ${count} + 1 owner questions and the hub queues each just once`, (t) => {
+  test(`--dispatch lets the second repository in behind ${count} owner questions in the first, each queued just once`, (t) => {
     const sizes = { "example/first": count, "example/second": 1 };
     const hub = new World();
     t.after(() => hub.view.close());
@@ -74,23 +74,26 @@ for (const count of [99, 100]) {
       assert.equal(emitted, queued.length - previous);
       previous = queued.length;
     }
-    assert.deepEqual(totals[0], [99, 1]);
-    for (const total of totals.slice(1)) assert.deepEqual(total, [count, 1]);
+    // Every round reads the same backlog, so it queues the same: the second repository is in from the first round, and
+    // the first's 100th waits its turn until one ahead of it is answered.
+    for (const total of totals) assert.deepEqual(total, [99, 1]);
   });
 }
 
-test("independent repository lists cycle through all pages, including a page the hub missed", () => {
-  const sizes = { "example/a": 100, "example/b": 100, "example/c": 1 };
-  const first = run(sizes).events;
-  const other = run({ "example/a": 100, "example/c": 1 }).events;
-  assert.equal(other.length, 100);
-  const second = run(sizes).events;
-  const last = run(sizes).events;
-  assert.deepEqual(run(sizes).events, first);
-  const ids = Object.entries(sizes).flatMap(([repo, n]) =>
-    Array.from({ length: n }, (_, i) => `${repo}#${i + 1}:${1001 + i}:`),
+test("repositories take turns: a backlog in one leaves room for the others, oldest first in each", () => {
+  const { events } = run({ "example/a": 150, "example/b": 150, "example/c": 1 });
+  assert.equal(events.length, 100);
+  const of = (repo: string) => events.filter((e) => e.subject.startsWith(`${repo}#`)).map((e) => e.subject);
+  assert.deepEqual(of("example/c"), ["example/c#1"]);
+  assert.deepEqual(
+    of("example/a"),
+    Array.from({ length: 50 }, (_, i) => `example/a#${i + 1}`),
   );
-  assert.deepEqual([...first, ...second, ...last].map((e) => e.id).sort(), ids.sort());
+  assert.deepEqual(
+    of("example/b"),
+    Array.from({ length: 49 }, (_, i) => `example/b#${i + 1}`),
+  );
+  assert.deepEqual(run({ "example/a": 150, "example/b": 150, "example/c": 1 }).events, events);
 });
 
 test("an unreadable repository leaves the other repositories in the receipt", () => {
@@ -100,13 +103,6 @@ test("an unreadable repository leaves the other repositories in the receipt", ()
     events.map((e) => [e.id, e.type]),
     [["example/up#1:1001:", "delivery.example.up.issue"]],
   );
-});
-
-test("an unwritable position warns without losing the receipt", () => {
-  const sizes = { "example/a": 100, "example/b": 1 };
-  const { events } = run(sizes, { directory: fake, warning: /无法保存/ });
-  assert.equal(events.length, 100);
-  assert.ok(events.some((e) => e.subject === "example/b#1"));
 });
 
 test("a normal single-repository poll keeps its label ids, event types and order", () => {
