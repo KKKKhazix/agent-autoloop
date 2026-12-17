@@ -998,6 +998,8 @@ function addPlugin(args: string[]) {
   const installed = path.join(plugins, name);
   // Keep this bounded and short: Git for Windows still encounters MAX_PATH while copying hooks.
   const staging = path.join(HOME, `.p-${randomUUID().replaceAll("-", "").slice(0, 16)}`);
+  // The clone no longer lands on an installed plugin, so Git can't say that one is in the way: say it before cloning.
+  if (existsSync(installed)) fail(`插件「${name}」已经装在 ${installed}；要重装，先删掉这个文件夹。`);
   mkdirSync(plugins, { recursive: true });
   try {
     const clone = spawnSync("git", ["clone", "--", url, staging], { stdio: "inherit" });
