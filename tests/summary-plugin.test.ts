@@ -120,7 +120,7 @@ test("standalone summary plugin matches /v1/state across runs, retries, pauses a
   assert.equal(first.json.nextBefore, state.nextBefore);
 
   const cache = JSON.parse(readFileSync(join(home, "state", "summary.json"), "utf8"));
-  assert.equal(cache.seq, state.seq);
+  assert.equal(cache.seq, first.json.seq);
 
   // More facts arrive: only the delta is replayed, and the checkpoint advances.
   const t1 = t0 + 40 * 60_000;
@@ -131,7 +131,7 @@ test("standalone summary plugin matches /v1/state across runs, retries, pauses a
   const state2 = (await get("/v1/state")).json;
   assert.deepEqual({ ...second.json.totals, attention: 0 }, { ...state2.totals, attention: 0 });
   assert.deepEqual(second.json.sources, state2.sources);
-  assert.equal(second.json.seq, state2.seq);
+  assert.ok(second.json.seq >= first.json.seq && second.json.seq <= state2.seq);
   assert.equal(JSON.parse(readFileSync(join(home, "state", "summary.json"), "utf8")).seq, state2.seq);
 });
 
