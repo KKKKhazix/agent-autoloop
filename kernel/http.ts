@@ -14,6 +14,7 @@ export type Services = {
   commit: string;
   dispatch(type: string, args: any[], now: number): any;
   state(now: number, before?: number): unknown;
+  pluginRoute?: (name: string, now: number) => Promise<unknown | undefined>;
   /** What a pause has kept from a rule since it began and nothing has made up yet, newest first: how many, and the
    * latest of them, or all of them. */
   skipped(rule: string, since: string, everything?: boolean): { count: number; events: Row[] };
@@ -337,6 +338,13 @@ async function route(call: Call): Promise<Response> {
       throw new InputError("编号不正确");
     const page = services.ruleRuns(rule, before === null ? undefined : Number(before));
     return json({ now: iso(call.now), timezone: call.rules.timezone, ...page });
+  }
+  const plugin = /^\/v1\/plugins\/([a-z][a-z0-9-]*)$/.exec(path);
+  if (method === "GET" && plugin) {
+    requireKey(call, "owner");
+    const result = await services.pluginRoute?.(plugin[1], call.now);
+    if (result === undefined) throw new NotFound("没有这个地址");
+    return json(result);
   }
   if (method === "GET" && path === "/v1/state") return state(call);
   if (method === "GET" && path === "/v1/stream") return stream(call);

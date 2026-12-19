@@ -335,6 +335,8 @@ POST /v1/runs/12/cancel     {}
 
 整份状态在同一个快照里读出，`seq` 是那时的日志序号：自己做看板的，先取状态，再从 `GET /v1/stream?after=<seq>` 接着读，不漏也不重。`cards`、`recentCards` 在这里多带两项：`lane` 是卡片所在的事项（写了 `parallel` 的规则是事件的对象，别的规则是空字符串），`about` 是提问时留给接着干的那一轮的说明。通道拿得到 `lane`，拿不到 `about`；卡片页两项都拿不到。`lines`、`runs`、`cards`、`recentCards` 的每一项还带规则的 `tags`（见上面规则一节）。`blocked` 列出最近 20 条因为超过处理链上限而记录、没有派发的事件，带上层数、上限和发出它的轮次；这些事件不再混进 `unrouted` 的“没有规则接”列表。旧客户端忽略这些字段即可。
 
+`GET /v1/plugins/<名字>` 是只读插件路由（见[插件说明](plugins.md#只读路由插件)），只接受本人的密钥；没装对应插件返回 404。内置 `summary` 插件返回 `version`（协议版本，当前为 1）、`seq`、`totals`、`spending`、`rules`、`activeRuns`、`recentRuns` 等摘要字段。
+
 `GET /healthz` 不带密钥，返回 `{ "ok": true, "commit": "<中台运行的版本>" }`；`doctor`、服务状态和一致性检查都用它判断中台是否在线。
 
 ### 暂停、恢复、补跑、立即运行

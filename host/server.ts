@@ -3,7 +3,7 @@
 import { realpathSync, watch } from "node:fs";
 import { basename, dirname } from "node:path";
 import { RULES_FILE } from "./home.ts";
-import { loadPlugin } from "./plugins.ts";
+import { loadPlugin, type PluginRoute } from "./plugins.ts";
 import * as hub from "./runtime.ts";
 import { AuthError, InputError, NotFound } from "../kernel/errors.ts";
 import { createHandler } from "../kernel/http.ts";
@@ -79,6 +79,49 @@ async function adaptWebhook(source: string, headers: Headers, body: string) {
   return events;
 }
 
+function createPluginRoute() {
+  const loaded = new Map<string, Promise<PluginRoute | null>>();
+  return async (name: string, now: number) => {
+    if (!loaded.has(name)) {
+      loaded.set(
+        name,
+        loadPlugin(name, "route").then(
+          (route) => route as PluginRoute,
+          (error) => {
+            if (error instanceof Error && error.message.startsWith("没有 ")) return null;
+            throw error;
+          },
+        ),
+      );
+    }
+    const route = await loaded.get(name)!;
+    if (!route) return undefined;
+    return route({
+      home: hub.HOME,
+      now: () => now,
+      all: hub.all,
+      snapshot: hub.snapshot,
+      rules: () => hub.rules,
+      cardView: (card) => hub.view(card),
+      runView: (run, tags) => hub.runView(run, hub.all, tags),
+      spending: (at, timezone) => hub.spendingOf(hub.all, at, timezone),
+      readSummaryBase: (at, cumulative) =>
+        hub.snapshot(() => {
+          const seq = hub.getView().seq;
+          return {
+            seq,
+            ...hub.summaryStateOf(
+              at,
+              hub.rules,
+              { all: hub.all, view: hub.view, blocked: hub.blocked, unrouted: hub.unrouted },
+              cumulative,
+            ),
+          };
+        }),
+    });
+  };
+}
+
 export function makeHandler(commit = "dev") {
   let timer: NodeJS.Timeout | undefined;
   let closed = false;
@@ -126,6 +169,7 @@ export function makeHandler(commit = "dev") {
     settle = setTimeout(fire, RULES_SETTLE);
   });
   const handle = createHandler({
+    pluginRoute: createPluginRoute(),
     commit,
     now: Date.now,
     view: hub.getView,

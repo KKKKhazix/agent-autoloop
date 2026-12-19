@@ -13,7 +13,7 @@ import { dirname, join, normalize, relative } from "node:path";
 import { test } from "node:test";
 
 const ROOT = join(import.meta.dirname, "..");
-const ENTRY_FILES = ["agent.ts", "channel.ts", "source.ts"];
+const ENTRY_FILES = ["agent.ts", "channel.ts", "source.ts", "route.ts"];
 const COMPETING_RULE_FILES = ["CLAUDE.md", "GEMINI.md", "CODEX.md", ".cursorrules", ".windsurfrules", ".clinerules"];
 
 function walkFiles(dir: string, predicate: (rel: string) => boolean): string[] {
@@ -110,7 +110,7 @@ test("version lives only on Git tags, never hardcoded in package.json", () => {
   assert.equal("version" in manifest, false, "package.json must not declare a version field; use Git tags");
 });
 
-test("every built-in plugin follows plugins/<id>/{agent,channel,source}.ts and is listed in both READMEs", () => {
+test("every built-in plugin follows plugins/<id>/{agent,channel,source,route}.ts and is listed in both READMEs", () => {
   const entries = readdirSync(join(ROOT, "plugins"), { withFileTypes: true });
   const readmeZh = readFileSync(join(ROOT, "README.md"), "utf8");
   const readmeEn = readFileSync(join(ROOT, "README.en.md"), "utf8");
@@ -121,7 +121,7 @@ test("every built-in plugin follows plugins/<id>/{agent,channel,source}.ts and i
     }
     assert.match(entry.name, /^[a-z][a-z0-9-]*$/, `invalid built-in plugin name: ${entry.name}`);
     const hasEntry = ENTRY_FILES.some((file) => existsSync(join(ROOT, "plugins", entry.name, file)));
-    assert.ok(hasEntry, `plugins/${entry.name}/ must export agent.ts, channel.ts, or source.ts`);
+    assert.ok(hasEntry, `plugins/${entry.name}/ must export agent.ts, channel.ts, source.ts, or route.ts`);
     assert.ok(
       readmeZh.includes(`plugins/${entry.name}/`),
       `README.md must list built-in plugin plugins/${entry.name}/`,

@@ -131,7 +131,7 @@ function tagsOf(rules: Rules) {
   return (rule: string) => tags.get(rule) ?? [];
 }
 
-function runView(run: Row, all: Reads["all"], tags: string[]) {
+export function runView(run: Row, all: Reads["all"], tags: string[]) {
   return {
     id: run.id as number,
     rule: run.rule,
@@ -179,11 +179,88 @@ export function runHistory(all: Reads["all"], rules: Rules, rule?: string, befor
   };
 }
 
-export function stateOf(
+export function stateOf(now: number, before: number | undefined, rules: Rules, reads: Reads) {
+  const counts = reads.all<Row>(COUNTS, [iso(dayStart(now, rules.timezone))]);
+  const sourceCounts = Object.fromEntries(
+    Object.keys(rules.sources).map((id) => [
+      id,
+      reads.all<{ n: number }>("SELECT COUNT(*) AS n FROM events WHERE source = ?", [id])[0].n,
+    ]),
+  );
+  return assembleState(now, before, rules, reads, counts, sourceCounts);
+}
+
+export type RuleCumulative = { done: number; nothing: number; usage: { input: number; output: number; cost: number } };
+export type SummaryCumulative = {
+  rules: Record<string, Record<string, RuleCumulative>>;
+  sources: Record<string, number>;
+};
+
+/** Same shape as stateOf, with active/today rows from indexes and all-time counts supplied by the summary plugin. */
+export function summaryStateOf(now: number, rules: Rules, reads: Reads, cumulative: SummaryCumulative) {
+  const { all } = reads;
+  const counts: Row[] = all<Row>(
+    "SELECT rule, agent, state, attempts FROM runs WHERE state IN ('queued', 'claimed', 'unknown')",
+  ).map((row) => ({
+    rule: row.rule,
+    agent: row.agent,
+    state: row.state,
+    count: 1,
+    retrying: row.state === "queued" && row.attempts > 0 ? 1 : 0,
+    today: 0,
+    input: 0,
+    output: 0,
+    cost: 0,
+  }));
+  for (const row of all<Row>("SELECT rule, agent FROM runs WHERE state = 'done' AND finished_at >= ?", [
+    iso(dayStart(now, rules.timezone)),
+  ])) {
+    counts.push({
+      rule: row.rule,
+      agent: row.agent,
+      state: "done",
+      count: 0,
+      retrying: 0,
+      today: 1,
+      input: 0,
+      output: 0,
+      cost: 0,
+    });
+  }
+  for (const [rule, agents] of Object.entries(cumulative.rules)) {
+    for (const [agent, total] of Object.entries(agents)) {
+      counts.push({ rule, agent, state: "done", count: total.done, retrying: 0, today: 0, ...total.usage });
+      if (total.nothing > 0)
+        counts.push({
+          rule,
+          agent,
+          state: "nothing",
+          count: total.nothing,
+          retrying: 0,
+          today: 0,
+          input: 0,
+          output: 0,
+          cost: 0,
+        });
+    }
+  }
+  const { lines, runs, ...rest } = assembleState(now, undefined, rules, reads, counts, cumulative.sources);
+  const isActive = (run: { state: string }) => ["queued", "claimed", "unknown"].includes(run.state);
+  return {
+    ...rest,
+    rules: lines,
+    activeRuns: runs.filter(isActive),
+    recentRuns: runs.filter((run) => !isActive(run)),
+  };
+}
+
+function assembleState(
   now: number,
   before: number | undefined,
   rules: Rules,
   { all, view, blocked, unrouted }: Reads,
+  counts: Row[],
+  sourceCounts: Record<string, number>,
 ) {
   const seen = new Map(
     all<Row>("SELECT kind, name, seen_at FROM seen").map((row) => [`${row.kind}:${row.name}`, row.seen_at as string]),
@@ -192,7 +269,6 @@ export function stateOf(
     const seenAt = seen.get(who) ?? null;
     return { seenAt, online: seenAt !== null && now - Date.parse(seenAt) <= ONLINE };
   };
-  const counts = all<Row>(COUNTS, [iso(dayStart(now, rules.timezone))]);
   const openCards = all<Row>("SELECT * FROM cards WHERE state = 'open' ORDER BY id DESC");
   const recentCards = all<Row>("SELECT * FROM cards WHERE state <> 'open' ORDER BY id DESC LIMIT 20");
   const timers = before
@@ -240,10 +316,7 @@ export function stateOf(
       about: card.about,
     })),
     timers: timers.map(({ rule, lane, key, about, at }) => ({ rule, lane, key, about, at })),
-    sources: Object.entries(rules.sources).map(([id, { name }]) => {
-      const events = all<Row>("SELECT COUNT(*) AS n FROM events WHERE source = ?", [id])[0].n as number;
-      return { id, name, events };
-    }),
+    sources: Object.entries(rules.sources).map(([id, { name }]) => ({ id, name, events: sourceCounts[id] ?? 0 })),
     lines: rules.rules.map((rule) => ({
       id: rule.name,
       name: rule.name,

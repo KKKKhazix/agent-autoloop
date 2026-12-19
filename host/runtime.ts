@@ -5,8 +5,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { HOME, RULES_FILE } from "./home.ts";
+export { HOME } from "./home.ts";
 import { privateDirectory } from "./files.ts";
 import { runHistory, skippedOf, stateOf as state, viewStatements } from "./state.ts";
+export { runView, spendingOf, summaryStateOf, type SummaryCumulative } from "./state.ts";
 import { cardHash, digest, whose as keyHolder } from "../kernel/credentials.ts";
 import { decide } from "../kernel/decide.ts";
 import { NotFound } from "../kernel/errors.ts";
@@ -180,7 +182,7 @@ export function stateOf(now = Date.now(), before?: number) {
   });
 }
 
-function snapshot<T>(read: () => T): T {
+export function snapshot<T>(read: () => T): T {
   db.exec("BEGIN");
   try {
     return read();

@@ -130,6 +130,14 @@ ACP 的 `access` 只管 Agent 主动来问的操作。规范允许 Agent 不询�
 
 场景模板据此选权限：早报用 `edit` 写本地文件，issue 用 `edit` 改代码并让固定脚本联网取正文，告警用 `read` 看代码和事件附带的调用栈。反馈处理、飞书摘要和邮件分诊用 `edit`，网站排查用 `read`；固定巡检、飞书读取和邮箱读取脚本负责联网，摘要与分诊 Agent 只读完整快照。`command` 和固定脚本以本机账号运行，不受 `access` 约束。
 
+## 只读路由插件
+
+`plugins/<名字>/route.ts` 给本人的看板或客户端提供只读 HTTP 接口：`GET /v1/plugins/<名字>`（只接受本人密钥；没装这个插件时返回 404）。安装目录里的同名插件优先于内置插件。
+
+默认导出一个函数，参数是 `PluginRouteContext`：`home`、`now()`、`all(sql, params)`、`snapshot(read)`、`rules()`、`cardView(card)`、`runView(run, tags)`、`spending(now, timezone)` 和 `readSummaryBase(now, cumulative)`。插件只用 `node:` 模块，不相对引用引擎源码。
+
+内置的 [`summary`](../plugins/summary/route.ts) 把全历史轮次计数和逐来源事件数维护在 `$AGENT_AUTOLOOP_HOME/state/summary.json`（0600，原子写入）：首次从追加日志 `facts` 分批建立检查点，之后每次请求只重放检查点之后的新事实，配合只读索引给出活跃轮次、今日完成和最近一页，避免随历史增长的全表 `GROUP BY` 与逐源 `COUNT(*)`。检查点损坏或比日志更新（例如恢复了旧备份）会自动重建。
+
 ## 一致性测试
 
 在引擎目录运行协议的现有 HTTP 检查，全部使用临时数据和随机端口：
