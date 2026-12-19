@@ -84,7 +84,19 @@ test("standalone summary plugin matches /v1/state across runs, retries, pauses a
   hub.execute("pauseRule", ["告警", "owner", "downstream", null], t0 + 31 * 60_000);
   hub.ingest("ops", { id: "paused:2", type: "alert.raised", subject: "#disk2" }, t0 + 32 * 60_000);
 
-  hub.createCard({ key: "summary:ask", kind: "ask", title: "确认摘要", text: "测试卡片", options: ["好"], recommend: 0, rule: "意见", lane: "#1" }, t0 + 33 * 60_000);
+  hub.createCard(
+    {
+      key: "summary:ask",
+      kind: "ask",
+      title: "确认摘要",
+      text: "测试卡片",
+      options: ["好"],
+      recommend: 0,
+      rule: "意见",
+      lane: "#1",
+    },
+    t0 + 33 * 60_000,
+  );
   const first = await get("/v1/plugins/standalone-summary");
   assert.equal(first.status, 200);
   assert.equal(first.json.version, 1);
