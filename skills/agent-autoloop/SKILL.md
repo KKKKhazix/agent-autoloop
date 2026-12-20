@@ -111,6 +111,17 @@ Claude 主任务要委托 Codex 操作网页时，从 `examples/recipes/browser-
 
 同一个飞书应用的卡片点击只能有一个监听，只在一台电脑上跑。重启后日志说“飞书那边还记着这个应用的另一条事件连接”，是飞书还没放开旧连接，可能要几个小时；中台每分钟重试一次，期间卡片点击收不到。`lark-cli event status`、`event stop` 只管本机，管不了飞书那边的旧连接；别的电脑也在跑这个应用的监听就先停掉它。
 
+**钉钉**：用企业内部应用的 AppKey / AppSecret（`clientId` / `clientSecret`）建 Stream 长连接，不需要公网地址；发钉钉官方「AI Markdown 卡片」，点按钮通过 Stream 回调回来。在钉钉开发者后台给应用开「互动卡片实例写权限」（`Card.Instance.Write`），启用机器人能力（单聊要跟机器人有会话），事件订阅选 Stream 模式。然后：
+
+```json
+// rules.json
+"channels": { "dingtalk": { "name": "钉钉", "answerers": ["staffId"] } }
+// config.json
+"channels": { "dingtalk": { "key": "…", "clientId": "AppKey", "clientSecret": "AppSecret", "userId": "staffId" } }
+```
+
+`userId` 是机器人单聊的 staffId；发群聊改填 `conversationId`（群的 openConversationId，机器人要在群里），两者只能写一个。`robotCode` 默认同 clientId，`templateId` 默认钉钉官方 AI Markdown 卡片模板（`382e4302-551d-4880-bf29-a30acfab2e71.schema`）。钉钉 AI 卡片只有按钮、没有输入框，所以回答就是从选项里点一个；一个应用的 Stream 连接也只能有一个监听，只在一台电脑上跑。
+
 **只会发文字的（钉钉、企微的群机器人，Slack、Discord 的 Webhook）**：用 `plugins/webhook/channel.ts`，`config.json` 的通道项写 `"use": "webhook"`、`"platform": "dingtalk"` 和 `"url": "已有的 Webhook 地址"`；平台也可选 `wecom`、`slack`、`discord`。别的平台只要收 JSON POST 也能接：不写 `platform`，写 `url` 和带 `{text}` 的 `body`，比如 Telegram 写 `"url": "https://api.telegram.org/bot<机器人令牌>/sendMessage"`、`"body": { "chat_id": "…", "text": "{text}" }`。`rules.json` 里写 `"links": true`，卡片链接本身就能回答；`config.json` 的 `hub.publicUrl` 要配成手机或电脑能打开的地址。
 
 **有按钮的新通道**：在 `~/.agent-autoloop/plugins/<名字>/channel.ts` 写一个，照 `plugins/feishu/channel.ts`：循环领卡片、发或改、报告；收到点击转给 `hub.answer`。协议在 `docs/protocol.md`，用别的语言写也行，只要会发 HTTP。
