@@ -1,0 +1,56 @@
+{
+  "timezone": "UTC",
+  "askFirst": ["submit_bot", "create_account", "rotate_keys", "post_external_message", "modify_permissions"],
+  "sources": {
+    "battle-training": {
+      "name": "battle.training Arena"
+    }
+  },
+  "agents": {
+    "arena-check": {
+      "name": "Arena MCP Watcher",
+      "worker": "my-computer",
+      "use": "command",
+      "command": ["node", "{cwd}/check.ts", "{cwd}/arena.json"]
+    },
+    "arena-analyst": {
+      "name": "Arena Match Analyst",
+      "worker": "my-computer",
+      "use": "codex",
+      "access": "read"
+    }
+  },
+  "rules": [
+    {
+      "name": "Poll battle.training ladder",
+      "when": {
+        "cron": "*/15 * * * *"
+      },
+      "to": "arena-check",
+      "cwd": "~/.agent-autoloop/work/battle-training",
+      "group": "battle-training-probe",
+      "tell": "needed",
+      "emits": {
+        "source": "battle-training",
+        "types": ["arena.rank_changed", "arena.ladder_snapshot"]
+      }
+    },
+    {
+      "name": "Analyze battle.training ladder changes",
+      "when": {
+        "source": "battle-training",
+        "types": ["arena.rank_changed", "arena.ladder_snapshot"]
+      },
+      "to": "arena-analyst",
+      "cwd": "~/code/my-battle-bot",
+      "skill": "battle-training",
+      "tell": "needed"
+    }
+  ],
+  "channels": {
+    "feishu": {
+      "name": "Feishu",
+      "answerers": ["ou_REPLACE_ME"]
+    }
+  }
+}

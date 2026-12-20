@@ -1,0 +1,8 @@
+{
+  "id": "battle-training",
+  "name": "battle.training Arena",
+  "mcpUrl": "https://api.battle.training/mcp",
+  "botName": "hiii",
+  "minRatingDelta": 15,
+  "allowedTools": ["get_ladder", "get_rules", "get_started", "controller_api"]
+}
