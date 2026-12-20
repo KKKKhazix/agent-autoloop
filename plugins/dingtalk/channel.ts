@@ -4,8 +4,10 @@
 //   "channels": { "dingtalk": { "key": "…", "clientId": "…", "clientSecret": "…", "userId": "staff-xxx" } } in config.json
 //   "channels": { "dingtalk": { "name": "钉钉", "answerers": ["staff-xxx"] } } in rules.json: who may answer.
 // userId is a staffId for the robot's single chat; conversationId (openConversationId) sends to a group where the robot
-// is a member instead. robotCode defaults to clientId; templateId defaults to DingTalk's AI Markdown card template.
-// The AI Markdown card has buttons only: there is no text box, so an answer is one of the offered options.
+// is a member instead. robotCode defaults to clientId; templateId defaults to DingTalk's AI Markdown card template;
+// logo is an optional picture URL or mediaId shown in the card header.
+// The AI Markdown card has buttons only: there is no text box, so an answer is one of the offered options. With
+// "links": true in rules.json the card also carries a link button that opens the answer page in a browser.
 import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 import type { Card, ChannelContext } from "../../host/channels.ts";
@@ -14,8 +16,15 @@ import { fit } from "../../worker/contract.ts";
 const API_BASE = "https://api.dingtalk.com";
 const CARD_CALLBACK_TOPIC = "/v1.0/card/instances/callback";
 const AI_MARKDOWN_TEMPLATE = "382e4302-551d-4880-bf29-a30acfab2e71.schema";
-// The AI Markdown template draws its sections in this order; msgButtons is filled while the card is open.
+// The AI Markdown template draws its sections in this order.
 const ORDER = ["msgTitle", "msgContent", "staticMsgContent", "msgTextList", "msgImages", "msgSlider", "msgButtons"];
+// AI card states: 1 processing, 2 streaming, 3 finished, 4 executing, 5 failed. The default template enables 1/2/3; a
+// card that already has all its words (open with buttons, answered, closed) is finished. The answer itself is
+// "decided", where the scheduler picks the rule up and moves the card on; 4 (executing) is not enabled on the default
+// template, so sending it would leave the card on the template's default state instead.
+const FLOW_FINISHED = "3";
+// The template's Markdown supports <font> tokens: a footnote-sized gray note for hints, matching the card's own text.
+const HINT_FONT = "<font sizeToken=common_footnote_text_style__font_size colorTokenV2=common_gray3_color>";
 
 /** What became of the card, in the words the Feishu channel uses, so one option reads the same on every channel. */
 function outcomeOf(card: Card) {
@@ -26,39 +35,79 @@ function outcomeOf(card: Card) {
   return card.state === "closed" && card.result ? card.result : null;
 }
 
-/** The words on the card: its text, where it came from, and once answered, what became of it. */
+/** The words on the card: where it came from, its text, the hint while it is open, and once answered, what became of
+ * it. */
 export function markdown(card: Card) {
   const lines: string[] = [];
   if (card.rule && card.rule !== card.title) lines.push(`来源：${card.rule}`);
   if (card.text) lines.push(card.text);
   if (card.state === "open") {
-    if (card.options.length > 0) lines.push("请点击下方按钮选择：");
+    if (card.options.length > 0) lines.push(`${HINT_FONT}请点击下方按钮选择：</font>`);
   } else {
     const outcome = outcomeOf(card);
-    if (outcome) lines.push(`**${outcome}**`);
+    // A divider sets the result apart from what the agent wrote, the way the card's own sections are split.
+    if (outcome) lines.push(`***\n\n**${outcome}**`);
   }
   if (card.kind === "notice" && card.answer) lines.push(`处理说明：${card.answer}`);
   return lines.join("\n\n");
 }
 
-/** One card as cardParamMap: the same words in msgContent (streaming) and staticMsgContent (settled), buttons while open. */
-export function render(card: Card) {
-  const words = markdown(card);
-  const buttons =
+/** Which AI card state the card is in: every card this channel sends already has its words, so it is finished. */
+export function flowStatus(_card: Card) {
+  return FLOW_FINISHED;
+}
+
+/** The buttons: the options while the card is open (the recommended one in blue, and a notice's sole option), and a
+ * link button to the card's answer page when the channel is allowed to send links. A link button jumps with
+ * url/iosUrl instead of calling back with request. */
+export function buttonsOf(card: Card) {
+  const buttons: Record<string, unknown>[] = [];
+  if (card.state === "open") {
+    for (const [index, option] of card.options.entries()) {
+      buttons.push({
+        id: `opt_${index}`,
+        text: fit(option, 42),
+        color: index === card.recommend || (card.kind === "notice" && card.options.length === 1) ? "blue" : "gray",
+        request: true,
+      });
+    }
+  }
+  if (card.link) buttons.push({ text: "在网页中打开", color: "gray", url: card.link, iosUrl: card.link });
+  return buttons;
+}
+
+/** What the chat list and a push notification show for this card. */
+export function previewOf(card: Card) {
+  const prefix =
     card.state === "open"
-      ? card.options.map((option, index) => ({
-          id: `opt_${index}`,
-          text: fit(option, 30),
-          color: index === card.recommend ? "blue" : "gray",
-          request: true,
-        }))
-      : [];
-  return {
+      ? card.kind === "ask"
+        ? "待你决定："
+        : ""
+      : card.state === "decided"
+        ? "已回复："
+        : card.state === "done"
+          ? "已完成："
+          : "已结束：";
+  return fit(prefix + card.title, 40);
+}
+
+/** One card as cardParamMap: the same words in msgContent (streaming) and staticMsgContent (settled), with the card's
+ * state, the template config and the sys_full_json_obj holding layout order and buttons. */
+export function render(card: Card, logo = "") {
+  const words = markdown(card);
+  const buttons = buttonsOf(card);
+  const full: Record<string, unknown> = { order: ORDER };
+  if (buttons.length > 0) full.msgButtons = buttons;
+  const data: Record<string, string> = {
     msgTitle: fit(card.title, 64),
     msgContent: words,
     staticMsgContent: words,
-    sys_full_json_obj: JSON.stringify({ order: ORDER, ...(buttons.length > 0 ? { msgButtons: buttons } : {}) }),
+    flowStatus: flowStatus(card),
+    config: JSON.stringify({ autoLayout: true }),
+    sys_full_json_obj: JSON.stringify(full),
   };
+  if (logo) data.logo = logo;
+  return data;
 }
 
 /** The instance id we give a card: the card number is in it, so a click still finds its card after a restart. */
@@ -100,6 +149,14 @@ function explain(text: string) {
   return fit(text.replace(/\s+/g, " ").trim(), 300) || "没有说明原因";
 }
 
+/** A card call that answered 200 can still say it failed, or that one of the places it should land did not get it. */
+function failedDelivery(result: any) {
+  const results = result?.result?.deliverResults;
+  if (!Array.isArray(results)) return null;
+  const bad = results.find((one: any) => one && one.success === false);
+  return bad ? `${bad.spaceType ?? "投放"} ${bad.errorMsg ?? "没有说明原因"}` : null;
+}
+
 export default async function dingtalk({ hub, options, log, signal }: ChannelContext) {
   const apiBase = String(options.apiBase ?? API_BASE).replace(/\/+$/, "");
   const clientId = String(options.clientId ?? "");
@@ -109,6 +166,7 @@ export default async function dingtalk({ hub, options, log, signal }: ChannelCon
   }
   const robotCode = String(options.robotCode ?? clientId);
   const templateId = String(options.templateId ?? AI_MARKDOWN_TEMPLATE);
+  const logo = typeof options.logo === "string" ? options.logo.trim() : "";
   const userId = typeof options.userId === "string" ? options.userId.trim() : "";
   const conversationId = typeof options.conversationId === "string" ? options.conversationId.trim() : "";
   if (!userId && !conversationId) {
@@ -146,7 +204,17 @@ export default async function dingtalk({ hub, options, log, signal }: ChannelCon
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(30_000),
       });
-      if (response.ok) return;
+      if (response.ok) {
+        const text = await response.text();
+        let data: any = null;
+        try {
+          data = text ? JSON.parse(text) : null;
+        } catch {
+          // A plain-text success or empty body: nothing more to check.
+        }
+        if (data && data.success === false) throw new Error(`钉钉接口 ${method} ${path} 失败：${explain(text)}`);
+        return data;
+      }
       last = await response.text();
       if (response.status === 401 && attempt === 0) continue;
       break;
@@ -157,27 +225,47 @@ export default async function dingtalk({ hub, options, log, signal }: ChannelCon
   async function putCard(outTrackId: string, card: Card) {
     await call("PUT", "/v1.0/card/instances", {
       outTrackId,
-      cardData: { cardParamMap: { ...render(card), flowStatus: 3 } },
+      cardData: { cardParamMap: render(card, logo) },
     });
   }
 
-  /** Creates the card instance, delivers it to the configured chat, then fills in its words. Returns the instance id. */
+  /** Creates and delivers the card in one call, with its words and buttons already in place. Returns the instance id. */
   async function sendCard(card: Card) {
     const outTrackId = trackOf(card);
-    await call("POST", "/v1.0/card/instances", {
+    const preview = previewOf(card);
+    const target = userId ? `dtv1.card//IM_ROBOT.${userId}` : `dtv1.card//IM_GROUP.${conversationId}`;
+    // The space model carries how the card shows in the chat list and in a push notification.
+    const space = {
+      ...(userId
+        ? {
+            imRobotOpenSpaceModel: {
+              supportForward: false,
+              lastMessageI18n: { ZH_CN: preview },
+              notification: { alertContent: preview },
+            },
+            imRobotOpenDeliverModel: { spaceType: "IM_ROBOT" },
+          }
+        : {
+            imGroupOpenSpaceModel: {
+              supportForward: false,
+              lastMessageI18n: { ZH_CN: preview },
+              notification: { alertContent: preview },
+            },
+            imGroupOpenDeliverModel: { robotCode },
+          }),
+    };
+    const result = await call("POST", "/v1.0/card/instances/createAndDeliver", {
       cardTemplateId: templateId,
       outTrackId,
-      cardData: { cardParamMap: { flowStatus: 1 } },
+      cardData: { cardParamMap: render(card, logo) },
       callbackType: "STREAM",
-      imGroupOpenSpaceModel: { supportForward: false },
-      imRobotOpenSpaceModel: { supportForward: false },
+      userIdType: 1,
+      openSpaceId: target,
+      ...space,
     });
-    const target = userId ? `dtv1.card//IM_ROBOT.${userId}` : `dtv1.card//IM_GROUP.${conversationId}`;
-    const space = userId
-      ? { imRobotOpenDeliverModel: { spaceType: "IM_ROBOT" } }
-      : { imGroupOpenDeliverModel: { robotCode } };
-    await call("POST", "/v1.0/card/instances/deliver", { outTrackId, userIdType: 1, openSpaceId: target, ...space });
-    await putCard(outTrackId, card);
+    // The call answers 200 even when the card only reached some of its places; a card nobody received is a failure.
+    const notDelivered = failedDelivery(result);
+    if (notDelivered) throw new Error(`钉钉卡片没投出去（${notDelivered}）`);
     return outTrackId;
   }
 

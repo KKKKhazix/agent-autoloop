@@ -120,7 +120,7 @@ Claude 主任务要委托 Codex 操作网页时，从 `examples/recipes/browser-
 "channels": { "dingtalk": { "key": "…", "clientId": "AppKey", "clientSecret": "AppSecret", "userId": "staffId" } }
 ```
 
-`userId` 是机器人单聊的 staffId；发群聊改填 `conversationId`（群的 openConversationId，机器人要在群里），两者只能写一个。`robotCode` 默认同 clientId，`templateId` 默认钉钉官方 AI Markdown 卡片模板（`382e4302-551d-4880-bf29-a30acfab2e71.schema`）。钉钉 AI 卡片只有按钮、没有输入框，所以回答就是从选项里点一个；一个应用的 Stream 连接也只能有一个监听，只在一台电脑上跑。
+`userId` 是机器人单聊的 staffId；发群聊改填 `conversationId`（群的 openConversationId，机器人要在群里），两者只能写一个。`robotCode` 默认同 clientId，`templateId` 默认钉钉官方 AI Markdown 卡片模板（`382e4302-551d-4880-bf29-a30acfab2e71.schema`），`logo` 可选（图片地址或 mediaId，显示在卡片抬头）。卡片用 `POST /v1.0/card/instances/createAndDeliver` 一次建好并投放（旧版分 `/v1.0/card/instances` + `/instances/deliver` 两步，现在不用了），之后状态变化用 `PUT /v1.0/card/instances` 原地更新同一张卡；投递回执里 `deliverResults[].success=false` 算没发出去，会重试并在用尽后报告。卡片里同时写 `msgContent` 与 `staticMsgContent`（内容相同）、`flowStatus=3`（完成态）、`config={"autoLayout":true}`（PC 宽屏自适应），`sys_full_json_obj` 里放 `order` 和 `msgButtons`。会话列表与推送通知的文案按状态带前缀：`待你决定：<标题>` / `已回复：<标题>` / `已完成：<标题>` / `已结束：<标题>`。钉钉 AI 卡片只有按钮、没有输入框，所以回答就是从选项里点一个（推荐项蓝色，通知的唯一选项蓝色）；`rules.json` 里这条通道写了 `"links": true` 时，卡片多一个灰色的「在网页中打开」链接按钮（`url`/`iosUrl`，不回调），结案也不撤。一个应用的 Stream 连接只能有一个监听，只在一台电脑上跑。
 
 **只会发文字的（钉钉、企微的群机器人，Slack、Discord 的 Webhook）**：用 `plugins/webhook/channel.ts`，`config.json` 的通道项写 `"use": "webhook"`、`"platform": "dingtalk"` 和 `"url": "已有的 Webhook 地址"`；平台也可选 `wecom`、`slack`、`discord`。别的平台只要收 JSON POST 也能接：不写 `platform`，写 `url` 和带 `{text}` 的 `body`，比如 Telegram 写 `"url": "https://api.telegram.org/bot<机器人令牌>/sendMessage"`、`"body": { "chat_id": "…", "text": "{text}" }`。`rules.json` 里写 `"links": true`，卡片链接本身就能回答；`config.json` 的 `hub.publicUrl` 要配成手机或电脑能打开的地址。
 
