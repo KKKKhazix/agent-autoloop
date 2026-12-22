@@ -12,7 +12,8 @@
 // week, or sends you to a command that doesn't work; a link opens when no channel takes links; a channel isn't told which
 // matter a card is about, so a task sent in one chat can't be answered in that chat; a card's note left for the next
 // round goes to a channel or shows on its link page; an empty or malformed choice selects an option; a resolve's
-// reason limit counts characters, not UTF-16 code units; a delivery report accepts a version the card schema refuses.
+// reason limit counts characters, not UTF-16 code units; a delivery report accepts a version, ref or failed error the card
+// schema refuses.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -355,6 +356,28 @@ test("a card delivery report needs a positive safe integer version", async () =>
     assert.equal(refused.status, 400, String(version));
   }
   const accepted = await call(`/v1/cards/${id}/delivered`, { key: keys.chat, body: { version: 1, ref: "om_x" } });
+  assert.equal(accepted.status, 200);
+});
+
+test("a card delivery report checks its ref and failed error against the schema", async () => {
+  const id = createCard({ key: "delivery-shape", kind: "notice", title: "报告形状", text: "内容" }).card;
+  const badRef = await call(`/v1/cards/${id}/delivered`, { key: keys.chat, body: { version: 1, ref: 42 } });
+  assert.equal(badRef.status, 400, "ref must be a string or null");
+  const tooLongRef = await call(`/v1/cards/${id}/delivered`, {
+    key: keys.chat,
+    body: { version: 1, ref: "😀".repeat(501) },
+  });
+  assert.equal(tooLongRef.status, 400, "ref is limited by code points");
+  const goodRef = await call(`/v1/cards/${id}/delivered`, {
+    key: keys.chat,
+    body: { version: 1, ref: "😀".repeat(500) },
+  });
+  assert.equal(goodRef.status, 200);
+  for (const error of [undefined, null, 42, "😀".repeat(301)]) {
+    const refused = await call(`/v1/cards/${id}/failed`, { key: keys.chat, body: { version: 1, error } });
+    assert.equal(refused.status, 400, String(error));
+  }
+  const accepted = await call(`/v1/cards/${id}/failed`, { key: keys.chat, body: { version: 1, error: "没发出去" } });
   assert.equal(accepted.status, 200);
 });
 
