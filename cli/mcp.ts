@@ -153,6 +153,7 @@ export async function mcp() {
   const config = readConfig();
   const tools = toolsFor(config);
   const pending = new Map<unknown, AbortController>();
+  let lifecycle: "fresh" | "initializing" | "initialized" = "fresh";
   const reply = (id: unknown, body: object) => console.log(JSON.stringify({ jsonrpc: "2.0", id, ...body }));
   const refuse = (id: unknown, code: number, message: string) => reply(id, { error: { code, message } });
 
@@ -186,11 +187,19 @@ export async function mcp() {
       pending.get(params?.requestId)?.abort();
       return;
     }
+    if (method === "notifications/initialized") {
+      if (id !== undefined) return refuse(id, -32600, "初始化完成要作为通知发送");
+      if (lifecycle === "initializing") lifecycle = "initialized";
+      return;
+    }
     if (id === undefined) return;
     if (method === "initialize") {
+      if (lifecycle !== "fresh") return refuse(id, -32600, "已经初始化过了");
+      lifecycle = "initializing";
       const serverInfo = { name: "agent-autoloop", version: versionName() };
       reply(id, { result: { protocolVersion: "2025-11-25", capabilities: { tools: {} }, serverInfo } });
     } else if (method === "ping") reply(id, { result: {} });
+    else if (lifecycle !== "initialized") refuse(id, -32002, "还没有初始化");
     else if (method === "tools/list") reply(id, { result: { tools } });
     // Each answers by itself, however long it takes: a client's ping has to get through meanwhile.
     else if (method === "tools/call") {

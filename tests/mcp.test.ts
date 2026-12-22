@@ -10,6 +10,7 @@
 // client sees success even though its typed answer was lost.
 // Machine-readable hub results are missing from structuredContent or disagree with the JSON kept for text-only clients;
 // an array result is advertised as a 2025-11-25 structured object and strict clients reject it.
+// Tools can be called before the initialization handshake is complete, and initialize can be repeated in one connection.
 // Cancelling a tool call leaves its HTTP request running or sends a late response; unknown, malformed or completed
 // cancellation notifications disturb other calls. Reusing an in-flight request id runs the same tool twice, sends two
 // answers, and leaves cancellation pointing at only the later call.
@@ -28,6 +29,7 @@ const home = setup("mcp");
 async function connect(
   hub: RequestListener,
   keys: Record<string, unknown> = { owner: "owner-key", source: { name: "app", key: "source-key" } },
+  handshake = true,
 ) {
   const server = createServer(hub);
   server.listen(0, "127.0.0.1");
@@ -67,15 +69,46 @@ async function connect(
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   };
-  send({
-    id: 1,
-    method: "initialize",
-    params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } },
-  });
-  send({ method: "notifications/initialized" });
-  await answered(1);
+  if (handshake) {
+    send({
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+    });
+    send({ method: "notifications/initialized" });
+    await answered(1);
+  }
   return { child, closed, send, answers, answered, close };
 }
+
+test("MCP tools wait for the initialization handshake and initialize runs once", async () => {
+  const mcp = await connect((_req, res) => res.end("{}"), undefined, false);
+  try {
+    mcp.send({ id: 1, method: "tools/list" });
+    assert.equal((await mcp.answered(1)).error.code, -32002);
+    mcp.send({ id: 2, method: "ping" });
+    assert.deepEqual((await mcp.answered(2)).result, {});
+
+    mcp.send({
+      id: 3,
+      method: "initialize",
+      params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } },
+    });
+    assert.equal((await mcp.answered(3)).result.protocolVersion, "2025-11-25");
+    mcp.send({ id: 4, method: "tools/list" });
+    assert.equal((await mcp.answered(4)).error.code, -32002);
+
+    mcp.send({ method: "notifications/initialized" });
+    mcp.send({ id: 5, method: "tools/list" });
+    assert.ok((await mcp.answered(5)).result.tools.length > 0);
+    mcp.send({ id: 6, method: "initialize", params: {} });
+    assert.equal((await mcp.answered(6)).error.code, -32600);
+    mcp.send({ id: 7, method: "notifications/initialized" });
+    assert.equal((await mcp.answered(7)).error.code, -32600);
+  } finally {
+    await mcp.close();
+  }
+});
 
 test("object tool results are structured without changing the text-only result", async () => {
   const facts = [{ seq: 1, type: "finish" }];
