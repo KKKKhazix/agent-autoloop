@@ -205,7 +205,7 @@ async function cardAction(call: Call, id: number, action: string) {
     const who = channel ? { by: given?.by, ref: given?.ref, channel } : { by: "本人" };
     return json(act(call, "answer", id, { choice: given?.choice, text: given?.text, ...who }));
   }
-  if (!Number.isInteger(given?.version)) throw new InputError("要说明是哪个版本");
+  if (!Number.isSafeInteger(given?.version) || given.version < 1) throw new InputError("要说明是哪个版本");
   const ref = typeof given.ref === "string" ? given.ref : null;
   act(call, action, channel, id, given.version, action === "delivered" ? ref : String(given.error ?? ""));
   return json({ ok: true });
@@ -264,7 +264,8 @@ async function control(call: Call, encoded: string, action: string) {
 function state(call: Call) {
   requireKey(call, "owner");
   const before = call.url.searchParams.get("before");
-  if (before !== null && !POSITIVE_ID.test(before)) throw new InputError("编号不正确");
+  if (before !== null && (!POSITIVE_ID.test(before) || !Number.isSafeInteger(Number(before))))
+    throw new InputError("编号不正确");
   return json(call.services.state(call.now, before === null ? undefined : Number(before)));
 }
 
