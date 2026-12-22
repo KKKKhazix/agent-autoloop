@@ -377,7 +377,12 @@ function reviewInput(
 // same way, from the start, while the project's one delivery slot waits. The round itself has two hours.
 export const REVIEW_MINUTES = 30;
 const SESSION_ID_RE = /^session id:\s*([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/im;
-const SESSION_GONE_RE = /session.*not found|no (?:recorded |matching )?session|thread.*not found|unknown session/i;
+const SESSION_GONE_RE =
+  /session.*not found|no (?:recorded |matching )?session|thread.*not found|no rollout found for thread id|unknown session/i;
+// A custom command can emit unrelated or quoted "session ... not found" text. Only the explicit Codex
+// thread/resume error, naming the session actually being resumed, is enough to discard that session.
+const CUSTOM_SESSION_GONE_RE =
+  /^[ \t]*(?:error:[ \t]*)?(?:thread\/resume:[ \t]*)?thread\/resume failed: no rollout found for thread id ([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?: \(code -32600\))?[ \t]*$/im;
 
 function execReviewerProcess(
   argv: string[],
@@ -468,12 +473,17 @@ async function runReviewer(
   } catch (error) {
     // If a persisted session was rotated or removed on disk, clear it and run a clean turn in the same snapshot dir.
     const errText = `${(error as { stderr?: string }).stderr ?? ""}\n${(error as Error).message ?? ""}`;
-    if (!activeResume || command || !SESSION_GONE_RE.test(errText)) throw error;
+    const missingThread = command ? CUSTOM_SESSION_GONE_RE.exec(errText)?.[1] : undefined;
+    if (
+      !activeResume ||
+      (command ? missingThread?.toLowerCase() !== activeResume.toLowerCase() : !SESSION_GONE_RE.test(errText))
+    )
+      throw error;
     if (session.repo && session.prNumber !== undefined) {
       clearReviewSlot(session.repo, session.prNumber, session.slot, session.sessionDir);
     }
     activeResume = undefined;
-    result = await execReviewerProcess(makeArgv(undefined), snapshotDir, changesFile, input.prompt);
+    result = await execReviewerProcess(makeArgv(undefined), snapshotDir, changesFile, input.prompt, makeEnv(undefined));
   }
   const sid = activeResume ?? SESSION_ID_RE.exec(result.stderr)?.[1];
   if (session.persist && sid && session.repo && session.prNumber !== undefined) {

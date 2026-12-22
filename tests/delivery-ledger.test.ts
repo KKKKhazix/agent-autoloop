@@ -225,7 +225,28 @@ console.log(JSON.stringify({findings}));
   }
 });
 
-test("high-risk paths run one same-session lightweight recheck on code fixes, ignore 不改 without code changes, and survive a forward rebase onto main", async () => {
+test("high-risk paths run one same-session lightweight recheck on code fixes, ignore 不改 without code changes, and survive a forward rebase onto main", () =>
+  checkHighRiskRecheck({ missingSession: false }));
+
+test("a custom reviewer recovers a missing session in the same snapshot and saves the new session ID", () =>
+  checkHighRiskRecheck({ missingSession: true }));
+
+for (const unrelatedError of [
+  "session cookie not found",
+  "Error: thread/resume: thread/resume failed: no rollout found for thread id 01a24bdf-b363-79b0-9632-3a7f4476a798 (code -32600)",
+  'tool output mentioned "session not found"',
+]) {
+  test(`a custom reviewer does not retry unrelated errors: ${unrelatedError}`, () =>
+    checkHighRiskRecheck({ missingSession: false, unrelatedError }));
+}
+
+async function checkHighRiskRecheck({
+  missingSession,
+  unrelatedError,
+}: {
+  missingSession: boolean;
+  unrelatedError?: string;
+}) {
   const root = mkdtempSync(join(tmpdir(), "agent-autoloop-highrisk-"));
   try {
     const repo = join(root, "repo");
@@ -250,15 +271,26 @@ test("high-risk paths run one same-session lightweight recheck on code fixes, ig
     git("switch", "-q", "-c", "feat");
     const reviewer = join(root, "review.mjs");
     const sid = "01a24bdf-b363-79b0-9632-3a7f4476a79e";
+    const recoveredSid = "01a24bdf-b363-79b0-9632-3a7f4476a799";
     writeFileSync(
       reviewer,
       `import fs from 'node:fs';
 let prompt='';for await(const b of process.stdin)prompt+=b;
 const diff=fs.readFileSync(process.argv[2],'utf8');
 const resume=process.env.AGENT_REVIEW_RESUME||null;
-const dir=process.env.AGENT_REVIEW_DIR||process.cwd();
-fs.appendFileSync(process.argv[3],JSON.stringify({diff,prompt,resume,dir})+'\\n');
-if(!resume) console.error('session id: ${sid}');
+const dir=process.env.AGENT_REVIEW_DIR;
+const cwd=process.cwd();
+fs.appendFileSync(process.argv[3],JSON.stringify({diff,prompt,resume,dir,cwd})+'\\n');
+const missing=fs.existsSync(process.argv[3]+'.missing');
+if(resume && fs.existsSync(process.argv[3]+'.unrelated')) {
+  console.error(fs.readFileSync(process.argv[3]+'.unrelated','utf8'));
+  process.exit(1);
+}
+if(resume && missing) {
+  console.error('Error: thread/resume: thread/resume failed: no rollout found for thread id '+resume+' (code -32600)');
+  process.exit(1);
+}
+if(!resume) console.error('session id: '+(missing ? '${recoveredSid}' : '${sid}'));
 const findings=[];
 if(/^\\+.*bad auth/m.test(diff))findings.push({level:'高',title:'\`docs/notes.md\` 要求的校验在 \`auth/login.ts:1\` 缺失，越权',how:'直接访问接口',text:'绕过鉴权'});
 if(/^\\+.*still bad/m.test(diff)){
@@ -337,17 +369,34 @@ console.log(JSON.stringify({findings}));
     assert.deepEqual(await run(), []);
     assert.equal(rounds().length, 1);
 
-    // Pushing a code fix triggers ONE same-session lightweight recheck (medium effort, low findings filtered out).
+    // Pushing a code fix triggers one lightweight recheck (medium effort, low findings filtered out).
     pr.head.sha = commit("auth/login.ts", "still bad\n");
+    if (missingSession) writeFileSync(reviewed + ".missing", "");
+    if (unrelatedError) writeFileSync(reviewed + ".unrelated", unrelatedError);
     assert.deepEqual(await run(true), { changed: true });
+    if (unrelatedError) {
+      await assert.rejects(run());
+      assert.equal(rounds().length, 2, "unrelated failures do not trigger a retry");
+      assert.equal(readReviewSession("example/app", 9, "1", sessions)?.sessionId, sid);
+      return;
+    }
     const recheckFindings = (await run()) as { level: string }[];
     assert.deepEqual(
       recheckFindings.map((f) => f.level),
       ["medium"],
     );
-    assert.equal(rounds().length, 2);
-    assert.equal(rounds()[1].resume, sid, "Round 2 resumes the Round 1 session");
-    assert.equal(rounds()[1].dir, rounds()[0].dir, "Round 2 reuses the same snapshot directory");
+    const attempts = rounds();
+    assert.equal(attempts.length, missingSession ? 3 : 2);
+    assert.equal(attempts[1].resume, sid, "Round 2 resumes the Round 1 session");
+    assert.equal(attempts[1].dir, saved?.snapshotDir, "Round 2 reuses the same snapshot directory");
+    if (missingSession) {
+      const retry = attempts[2];
+      assert.equal(retry.resume, null, "a missing session restarts without resume");
+      assert.equal(retry.dir, attempts[1].dir);
+      assert.equal(retry.cwd, attempts[1].cwd);
+      assert.equal(retry.diff, attempts[1].diff);
+      assert.equal(readReviewSession("example/app", 9, "1", sessions)?.sessionId, recoveredSid);
+    }
     assert.match(rounds()[1].prompt, /没有通过或拒绝的权限/);
     assert.match(pr.body, /第 2 轮复核（[^）]+，medium，审到 /);
     assert.doesNotMatch(pr.body, /不应出现的低风险/, "recheck drops leaked low-risk items");
@@ -375,7 +424,7 @@ console.log(JSON.stringify({findings}));
     pr.head.sha = commit("auth/login.ts", "clean final fix\n");
     assert.deepEqual(await run(true), []);
     assert.deepEqual(await run(), []);
-    assert.equal(rounds().length, 2);
+    assert.equal(rounds().length, attempts.length);
 
     // Cleanup removes the persisted PR session directory.
     cleanupReviewSession("example/app", 9, sessions);
@@ -384,7 +433,7 @@ console.log(JSON.stringify({findings}));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-});
+}
 
 test("a finding on an internal document with spaces is answered by a push that only takes the text out", async () => {
   const root = mkdtempSync(join(tmpdir(), "agent-autoloop-prose-"));
