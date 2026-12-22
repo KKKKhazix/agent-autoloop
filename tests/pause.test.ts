@@ -89,6 +89,7 @@ test("a pause with an end lifts itself then, and the moments inside it stay skip
   assert.throws(() => pause("巡检", { until: new Date(at(10)).toISOString() }, at(20)), /晚于现在/);
   assert.throws(() => pause("巡检", { until: "2026-10-18 12:00" }, at(20)), /带时区/);
   assert.throws(() => pause("巡检", { until: "2027-02-30T10:00:00Z" }, at(20)), /until/, "impossible date");
+  assert.doesNotThrow(() => pause("巡检", { until: "2026-10-18T12:00+08:00" }, at(20)), "seconds may be left out");
 });
 
 test("a paused event rule skips the event and says so; another rule on the same event still takes it", () => {
