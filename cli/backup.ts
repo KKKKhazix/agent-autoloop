@@ -158,57 +158,61 @@ export function restoreLock(home: string) {
   }
 }
 
+async function restoreUnlocked(home: string, source: string) {
+  if (inUse(path.join(home, DB))) {
+    throw new Error("中台还在跑：先停掉它（例如 agent-autoloop service remove，或手动停服务），再恢复");
+  }
+  const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}`;
+  const staged = path.join(home, `restore-new-${stamp}`);
+  const safety = path.join(home, `restore-before-${stamp}`);
+  // The backup is gathered beside the home first, and only then swapped in. While pages are being copied nothing in the home
+  // has moved, so a restore killed in the middle of the copy (a SIGKILL, a power cut) leaves the old database where it was.
+  mkdirSync(staged, { mode: 0o700 });
+  try {
+    await copyDatabase(path.join(source, DB), path.join(staged, DB));
+    for (const name of FILES.filter((name) => existsSync(path.join(source, name)))) {
+      copyFileSync(path.join(source, name), path.join(staged, name));
+      chmodSync(path.join(staged, name), 0o600);
+    }
+  } catch (error) {
+    rmSync(staged, { recursive: true, force: true });
+    throw error;
+  }
+  // The WAL belongs to the file that's leaving: a stale one next to the restored database would be applied to it. A file the
+  // backup doesn't have stays as it is.
+  const replaced = [DB, `${DB}-wal`, `${DB}-shm`, ...FILES.filter((name) => existsSync(path.join(staged, name)))];
+  mkdirSync(safety, { mode: 0o700 });
+  const installed: string[] = [];
+  try {
+    for (const name of replaced) {
+      const from = path.join(home, name);
+      if (existsSync(from)) renameSync(from, path.join(safety, name));
+    }
+    for (const name of replaced) {
+      const from = path.join(staged, name);
+      if (!existsSync(from)) continue;
+      renameSync(from, path.join(home, name));
+      installed.push(name);
+    }
+  } catch (error) {
+    // A file just installed may have no counterpart in safety, especially in an empty home.
+    for (const name of installed) rmSync(path.join(home, name), { force: true });
+    for (const name of readdirSync(safety)) renameSync(path.join(safety, name), path.join(home, name));
+    rmSync(safety, { recursive: true, force: true });
+    throw error;
+  } finally {
+    rmSync(staged, { recursive: true, force: true });
+  }
+  return { safety };
+}
+
 /** Puts a backup back in place, keeping what it replaced. */
 export async function restore(home: string, source: string) {
   readableBackup(source);
   privateDirectory(home);
   const unlock = restoreLock(home);
   try {
-    if (inUse(path.join(home, DB))) {
-      throw new Error("中台还在跑：先停掉它（例如 agent-autoloop service remove，或手动停服务），再恢复");
-    }
-    const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}`;
-    const staged = path.join(home, `restore-new-${stamp}`);
-    const safety = path.join(home, `restore-before-${stamp}`);
-    // The backup is gathered beside the home first, and only then swapped in. While pages are being copied nothing in the home
-    // has moved, so a restore killed in the middle of the copy (a SIGKILL, a power cut) leaves the old database where it was.
-    mkdirSync(staged, { mode: 0o700 });
-    try {
-      await copyDatabase(path.join(source, DB), path.join(staged, DB));
-      for (const name of FILES.filter((name) => existsSync(path.join(source, name)))) {
-        copyFileSync(path.join(source, name), path.join(staged, name));
-        chmodSync(path.join(staged, name), 0o600);
-      }
-    } catch (error) {
-      rmSync(staged, { recursive: true, force: true });
-      throw error;
-    }
-    // The WAL belongs to the file that's leaving: a stale one next to the restored database would be applied to it. A file the
-    // backup doesn't have stays as it is.
-    const replaced = [DB, `${DB}-wal`, `${DB}-shm`, ...FILES.filter((name) => existsSync(path.join(staged, name)))];
-    mkdirSync(safety, { mode: 0o700 });
-    const installed: string[] = [];
-    try {
-      for (const name of replaced) {
-        const from = path.join(home, name);
-        if (existsSync(from)) renameSync(from, path.join(safety, name));
-      }
-      for (const name of replaced) {
-        const from = path.join(staged, name);
-        if (!existsSync(from)) continue;
-        renameSync(from, path.join(home, name));
-        installed.push(name);
-      }
-    } catch (error) {
-      // A file just installed may have no counterpart in safety, especially in an empty home.
-      for (const name of installed) rmSync(path.join(home, name), { force: true });
-      for (const name of readdirSync(safety)) renameSync(path.join(safety, name), path.join(home, name));
-      rmSync(safety, { recursive: true, force: true });
-      throw error;
-    } finally {
-      rmSync(staged, { recursive: true, force: true });
-    }
-    return { safety };
+    return await restoreUnlocked(home, source);
   } finally {
     unlock();
   }
