@@ -14,7 +14,7 @@
 // round goes to a channel or shows on its link page; an empty or malformed choice selects an option; a resolve's
 // reason limit counts characters, not UTF-16 code units; a claim id limit also counts characters, not UTF-16 code units;
 // a delivery report accepts a version or ref the card schema refuses, or a failure without a reason; a failure whose reason is
-// long is refused, so the hub never learns of it.
+// long is refused, so the hub never learns of it; a delivery report silently drops an unknown field.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -396,6 +396,24 @@ test("a card delivery report checks its ref and failed error against the schema"
   assert.equal(long.status, 200);
   const kept = one<{ error: string }>("SELECT error FROM deliveries WHERE card_id = ? AND channel = 'chat'", [id])!;
   assert.equal(kept.error, "😀".repeat(300));
+});
+
+test("a card delivery report refuses unknown fields instead of dropping them", async () => {
+  const id = createCard({ key: "delivery-fields", kind: "notice", title: "报告字段", text: "内容" }).card;
+  const free = await call(`/v1/cards/${id}/delivered`, { key: keys.chat, body: { version: 1, ref: "om_x" } });
+  assert.equal(free.status, 200);
+  const typo = await call(`/v1/cards/${id}/delivered`, {
+    key: keys.chat,
+    body: { version: 1, refer: "om_dropped" },
+  });
+  assert.equal(typo.status, 400);
+  assert.match(typo.json.error, /refer/);
+  const extra = await call(`/v1/cards/${id}/failed`, {
+    key: keys.chat,
+    body: { version: 1, error: "没发出去", reason: "写错了字段" },
+  });
+  assert.equal(extra.status, 400);
+  assert.match(extra.json.error, /reason/);
 });
 
 const form = (path: string, fields: string) =>
