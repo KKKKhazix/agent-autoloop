@@ -13,7 +13,8 @@
 // matter a card is about, so a task sent in one chat can't be answered in that chat; a card's note left for the next
 // round goes to a channel or shows on its link page; an empty or malformed choice selects an option; a resolve's
 // reason limit counts characters, not UTF-16 code units; a claim id limit also counts characters, not UTF-16 code units;
-// a delivery report accepts a version, ref or failed error the card schema refuses.
+// a delivery report accepts a version or ref the card schema refuses, or a failure without a reason; a failure whose reason is
+// long is refused, so the hub never learns of it.
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -384,12 +385,17 @@ test("a card delivery report checks its ref and failed error against the schema"
     body: { version: 1, ref: "😀".repeat(500) },
   });
   assert.equal(goodRef.status, 200);
-  for (const error of [undefined, null, 42, "😀".repeat(301)]) {
+  for (const error of [undefined, null, 42]) {
     const refused = await call(`/v1/cards/${id}/failed`, { key: keys.chat, body: { version: 1, error } });
     assert.equal(refused.status, 400, String(error));
   }
   const accepted = await call(`/v1/cards/${id}/failed`, { key: keys.chat, body: { version: 1, error: "没发出去" } });
   assert.equal(accepted.status, 200);
+  // Channels report whatever their program said: a long reason is cut and still recorded, or the failure would be lost.
+  const long = await call(`/v1/cards/${id}/failed`, { key: keys.chat, body: { version: 1, error: "😀".repeat(400) } });
+  assert.equal(long.status, 200);
+  const kept = one<{ error: string }>("SELECT error FROM deliveries WHERE card_id = ? AND channel = 'chat'", [id])!;
+  assert.equal(kept.error, "😀".repeat(300));
 });
 
 const form = (path: string, fields: string) =>

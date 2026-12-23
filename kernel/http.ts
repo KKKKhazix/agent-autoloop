@@ -214,9 +214,9 @@ async function cardAction(call: Call, id: number, action: string) {
     act(call, action, channel, id, given.version, ref);
   } else {
     const error = given.error;
-    if (typeof error !== "string" || [...error].length > 300) {
-      throw new InputError("失败原因必须是字符串，最多 300 字");
-    }
+    // A longer one is cut where it's kept, not refused: channels pass on whatever their program said, and a refused report
+    // loses both the reason and the retry schedule.
+    if (typeof error !== "string") throw new InputError("失败原因必须是字符串");
     act(call, action, channel, id, given.version, error);
   }
   return json({ ok: true });
