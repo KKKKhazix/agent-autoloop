@@ -49,7 +49,11 @@ async function readText(request: Request) {
     if (size > 8 * MAX_BODY) throw new TooLarge();
   }
   if (size > MAX_BODY) throw new TooLarge();
-  return Buffer.concat(chunks).toString("utf8");
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+  } catch {
+    throw new InputError("请求正文不是 UTF-8");
+  }
 }
 
 async function readJson(request: Request) {
