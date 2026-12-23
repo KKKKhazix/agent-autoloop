@@ -39,8 +39,11 @@ function ownerOf(ownerFile: string): Owner | undefined {
 function isStale(lockDir: string, ownerFile: string, now: number): boolean {
   const info = ownerOf(ownerFile);
   if (info) {
-    if (typeof info.at === "number" && now - info.at > STALE_MS) return true;
-    if (typeof info.pid === "number" && !alive(info.pid)) return true;
+    // A live owner can legitimately hold the lock past STALE_MS: a final check or the machine itself may sleep before
+    // the merge gate finishes. Reclaiming it would let two processes run that gate at once; only a dead PID proves it
+    // was abandoned. The timestamp remains a fallback for owner files written without a PID.
+    if (typeof info.pid === "number") return !alive(info.pid);
+    if (typeof info.at === "number") return now - info.at > STALE_MS;
     return false;
   }
   try {
@@ -51,9 +54,7 @@ function isStale(lockDir: string, ownerFile: string, now: number): boolean {
   }
 }
 
-// Judging a lock stale and removing it are two steps, so two waiters doing both at once could remove the lock one of them
-// has just taken. Only the waiter holding the guard does them, so the one it removes is the stale one it judged.
-function reclaim(lockDir: string, ownerFile: string): boolean {
+function withGuard<T>(lockDir: string, fn: () => T): { acquired: true; value: T } | { acquired: false } {
   const guard = `${lockDir}.reclaim`;
   try {
     mkdirSync(guard, { mode: 0o700 });
@@ -63,15 +64,32 @@ function reclaim(lockDir: string, ownerFile: string): boolean {
     try {
       if (Date.now() - statSync(guard).mtimeMs > 10_000) rmSync(guard, { recursive: true, force: true });
     } catch {}
-    return false;
+    return { acquired: false };
   }
   try {
-    if (!isStale(lockDir, ownerFile, Date.now())) return false;
-    rmSync(lockDir, { recursive: true, force: true });
-    return true;
+    return { acquired: true, value: fn() };
   } finally {
     rmSync(guard, { recursive: true, force: true });
   }
+}
+
+// Judging a lock stale and removing it are two steps, so two waiters doing both at once could remove the lock one of them
+// has just taken. Only the waiter holding the guard does them, so the one it removes is the stale one it judged.
+function reclaim(lockDir: string, ownerFile: string): boolean {
+  const guarded = withGuard(lockDir, () => {
+    if (!isStale(lockDir, ownerFile, Date.now())) return false;
+    rmSync(lockDir, { recursive: true, force: true });
+    return true;
+  });
+  return guarded.acquired && guarded.value;
+}
+
+// Release under the same guard as reclaim so a token check cannot race with a replacement lock being installed.
+function release(lockDir: string, ownerFile: string, token: string): boolean {
+  const guarded = withGuard(lockDir, () => {
+    if (ownerOf(ownerFile)?.token === token) rmSync(lockDir, { recursive: true, force: true });
+  });
+  return guarded.acquired;
 }
 
 export function createMergeLock(repo: string, root = join(homedir(), ".cache/agent-autoloop-delivery-locks")) {
@@ -85,7 +103,10 @@ export function createMergeLock(repo: string, root = join(homedir(), ".cache/age
     while (!acquired) {
       try {
         mkdirSync(lockDir, { mode: 0o700 });
-        writeFileSync(ownerFile, JSON.stringify({ pid: process.pid, at: Date.now(), token }), { mode: 0o600 });
+        writeFileSync(ownerFile, JSON.stringify({ pid: process.pid, at: Date.now(), token }), {
+          mode: 0o600,
+          flag: "wx",
+        });
         acquired = true;
       } catch (error) {
         if (!taken(error)) throw error;
@@ -100,7 +121,7 @@ export function createMergeLock(repo: string, root = join(homedir(), ".cache/age
       return await fn();
     } finally {
       // A timed-out owner may finish after another process reclaimed its lock.
-      if (ownerOf(ownerFile)?.token === token) rmSync(lockDir, { recursive: true, force: true });
+      while (!release(lockDir, ownerFile, token)) await setTimeout(10);
     }
   };
 }
