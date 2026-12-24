@@ -186,8 +186,8 @@ export async function mcp() {
       return refuse(null, -32600, "请求编号不正确");
     }
     if (method === "notifications/cancelled") {
+      if (id !== undefined) return refuse(id, -32600, "取消要作为通知发送");
       pending.get(params?.requestId)?.abort();
-      if (id !== undefined) refuse(id, -32600, "取消要作为通知发送");
       return;
     }
     if (id === undefined) return;

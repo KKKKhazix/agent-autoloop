@@ -375,13 +375,15 @@ test("request ids follow JSON-RPC scalar forms, and a cancellation request gets 
   try {
     for (const id of [{}, [], true, 1.5, Number.MAX_SAFE_INTEGER + 1]) mcp.send({ id, method: "ping" });
     mcp.send({ id: "string-id", method: "ping" });
-    mcp.send({ id: 2, method: "notifications/cancelled", params: { requestId: 999 } });
+    mcp.send({ id: 9, method: "tools/call", params: { name: "status", arguments: {} } });
+    mcp.send({ id: 2, method: "notifications/cancelled", params: { requestId: 9 } });
     mcp.send({ id: 3, method: "ping" });
     await mcp.answered(3);
     const answers = mcp.answers();
     assert.equal(answers.filter((answer) => answer.id === null && answer.error?.code === -32600).length, 5);
     assert.deepEqual(answers.find((answer) => answer.id === "string-id")?.result, {});
     assert.equal(answers.find((answer) => answer.id === 2)?.error?.code, -32600);
+    assert.ok((await mcp.answered(9)).result, "a refused cancellation cancels nothing");
   } finally {
     await mcp.close();
   }
