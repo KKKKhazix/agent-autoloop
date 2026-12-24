@@ -116,8 +116,21 @@ test("each door takes its own kind of key and no other", async () => {
 test("a bad body is refused", async () => {
   assert.equal((await call("/v1/events", { key: keys.app, raw: "{not json" })).status, 400);
   const before = all("SELECT id FROM events").length;
-  const invalid = Buffer.concat([Buffer.from('{"id":"'), Buffer.from([0xc3]), Buffer.from('","type":"feedback.new"}')]);
-  assert.equal((await call("/v1/events", { key: keys.app, raw: invalid })).status, 400);
+  // A character missing its second byte, a second byte on its own, and a character cut off by the end of the body.
+  for (const [bytes, end] of [
+    [[0xc3], '","type":"feedback.new"}'],
+    [[0x80], '","type":"feedback.new"}'],
+    [[0xe4, 0xb8], ""],
+  ] as const) {
+    const invalid = Buffer.concat([Buffer.from('{"id":"'), Buffer.from(bytes), Buffer.from(end)]);
+    assert.equal((await call("/v1/events", { key: keys.app, raw: invalid })).status, 400);
+  }
+  const marked = `\ufeff${JSON.stringify({ id: "marked", type: "feedback.new" })}`;
+  assert.equal(
+    (await call("/v1/events", { key: keys.app, raw: marked })).status,
+    400,
+    "a byte order mark isn't dropped",
+  );
   assert.equal(
     all("SELECT id FROM events").length,
     before,

@@ -50,7 +50,8 @@ async function readText(request: Request) {
   }
   if (size > MAX_BODY) throw new TooLarge();
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
+    // A byte order mark stays in the text: dropped, a webhook's signature would be checked against other bytes than were sent.
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.concat(chunks));
   } catch {
     throw new InputError("请求正文不是 UTF-8");
   }
