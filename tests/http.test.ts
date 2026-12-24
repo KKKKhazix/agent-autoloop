@@ -414,6 +414,12 @@ test("a card delivery report refuses unknown fields instead of dropping them", a
   });
   assert.equal(extra.status, 400);
   assert.match(extra.json.error, /reason/);
+  const proto = await call(`/v1/cards/${id}/delivered`, {
+    key: keys.chat,
+    raw: '{"version":1,"__proto__":{"ref":"x"}}',
+  });
+  assert.equal(proto.status, 400);
+  assert.match(proto.json.error, /__proto__/);
 });
 
 const form = (path: string, fields: string) =>
