@@ -124,6 +124,7 @@ type Message = {
 
 /** Keep a field within the protocol's Unicode character limit. */
 export function fit(text: string, limit: number) {
+  if (text.length <= limit) return text;
   const characters = [...text];
   return characters.length <= limit ? text : characters.slice(0, limit).join("");
 }
