@@ -7,6 +7,9 @@ import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 const STALE_MS = 40 * 60_000;
+// No merge gate runs this long, however long the machine slept: a pid still answering by then was handed to another process
+// after the owner crashed or the machine restarted, and trusting it would hold up the repository's merges for good.
+const PID_REUSED_MS = 24 * 60 * 60_000;
 const RETRY_MS = 500;
 
 // Windows refuses to make a folder at a path whose old folder another waiter is still looking at as it is removed:
@@ -42,7 +45,9 @@ function isStale(lockDir: string, ownerFile: string, now: number): boolean {
     // A live owner can legitimately hold the lock past STALE_MS: a final check or the machine itself may sleep before
     // the merge gate finishes. Reclaiming it would let two processes run that gate at once; only a dead PID proves it
     // was abandoned. The timestamp remains a fallback for owner files written without a PID.
-    if (typeof info.pid === "number") return !alive(info.pid);
+    if (typeof info.pid === "number") {
+      return !alive(info.pid) || (typeof info.at === "number" && now - info.at > PID_REUSED_MS);
+    }
     if (typeof info.at === "number") return now - info.at > STALE_MS;
     return false;
   }

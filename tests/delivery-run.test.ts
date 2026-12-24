@@ -950,6 +950,11 @@ test("a merge lock held by a live process is not reclaimed after the old-owner t
   releaseFirst();
   assert.equal(await first, "first");
   assert.equal(existsSync(lockDir), false);
+
+  // Left by a crash, its pid now another process's: a day on, it no longer holds up every merge.
+  mkdirSync(lockDir);
+  writeFileSync(ownerFile, JSON.stringify({ pid: process.pid, at: Date.now() - 25 * 60 * 60_000, token: "gone" }));
+  assert.equal(await lock(async () => "taken over", { deadline: Date.now() + 5000 }), "taken over");
 });
 
 test("waiters that find a dead owner's merge lock at the same moment still take it one at a time", async () => {
