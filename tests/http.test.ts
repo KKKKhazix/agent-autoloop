@@ -400,13 +400,15 @@ test("a card delivery report checks its ref and failed error against the schema"
 });
 
 test("event, run and card route ids must be positive safe integers", async () => {
-  const huge = String(Number.MAX_SAFE_INTEGER + 1);
-  assert.equal((await call(`/v1/events/${huge}`, { key: keys.app })).status, 400);
-  assert.equal((await call(`/v1/runs/${huge}/why`, { key: keys.owner })).status, 400);
-  assert.equal(
-    (await call(`/v1/cards/${huge}/delivered`, { key: keys.chat, body: { version: 1, ref: "x" } })).status,
-    400,
-  );
+  // The second is read as Infinity.
+  for (const huge of [String(Number.MAX_SAFE_INTEGER + 1), "9".repeat(400)]) {
+    assert.equal((await call(`/v1/events/${huge}`, { key: keys.app })).status, 400);
+    assert.equal((await call(`/v1/runs/${huge}/why`, { key: keys.owner })).status, 400);
+    assert.equal(
+      (await call(`/v1/cards/${huge}/delivered`, { key: keys.chat, body: { version: 1, ref: "x" } })).status,
+      400,
+    );
+  }
 });
 
 const form = (path: string, fields: string) =>
