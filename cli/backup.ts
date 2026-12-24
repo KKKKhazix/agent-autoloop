@@ -1,17 +1,6 @@
 // `backup` and `restore`: the database, the key that signs card links, and the files that say what this machine is.
 // A backup is taken while the hub runs; a restore needs it stopped, because it replaces the file that is open.
-import { randomUUID } from "node:crypto";
-import {
-  chmodSync,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
 import { backup as copyPages, DatabaseSync } from "node:sqlite";
 import { privateDirectory } from "../host/files.ts";
@@ -113,56 +102,24 @@ function inUse(database: string) {
   }
 }
 
-function processExists(pid: number) {
-  if (pid === process.pid) return true;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return (error as NodeJS.ErrnoException).code !== "ESRCH";
-  }
-}
-
-/** Only one process may move a home's database files. A lock left by a process that is gone is reclaimed. */
+/** Only one process may move a home's files. SQLite holds the lock, so the system lets go of it however that process ends. */
 export function restoreLock(home: string) {
-  const file = path.join(home, RESTORE_LOCK);
-  const owner = `${process.pid} ${randomUUID()}`;
-  for (;;) {
-    try {
-      writeFileSync(file, owner, { flag: "wx", mode: 0o600 });
-      return () => {
-        try {
-          if (readFileSync(file, "utf8") === owner) rmSync(file, { force: true });
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-        }
-      };
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      let stale: string;
-      try {
-        stale = readFileSync(file, "utf8");
-      } catch (readError) {
-        if ((readError as NodeJS.ErrnoException).code === "ENOENT") continue;
-        throw readError;
-      }
-      const pid = /^([1-9][0-9]*) /.exec(stale);
-      if (!pid || processExists(Number(pid[1]))) throw new Error("另一个恢复正在进行");
-      // Do not remove a new owner's lock if it replaced the stale one while this process checked its pid.
-      try {
-        if (readFileSync(file, "utf8") === stale) rmSync(file, { force: true });
-      } catch (readError) {
-        if ((readError as NodeJS.ErrnoException).code !== "ENOENT") throw readError;
-      }
-    }
+  const lock = new DatabaseSync(path.join(home, RESTORE_LOCK));
+  try {
+    lock.exec("PRAGMA busy_timeout=0; BEGIN EXCLUSIVE");
+  } catch (error) {
+    lock.close();
+    throw /locked/.test(String(error)) ? new Error("另一个恢复正在进行") : error;
   }
+  // The file stays: removed, one restore could lock it while another locks its replacement.
+  return () => lock.close();
 }
 
 async function restoreUnlocked(home: string, source: string) {
   if (inUse(path.join(home, DB))) {
     throw new Error("中台还在跑：先停掉它（例如 agent-autoloop service remove，或手动停服务），再恢复");
   }
-  const stamp = `${new Date().toISOString().replace(/[:.]/g, "-")}-${randomUUID()}`;
+  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
   const staged = path.join(home, `restore-new-${stamp}`);
   const safety = path.join(home, `restore-before-${stamp}`);
   // The backup is gathered beside the home first, and only then swapped in. While pages are being copied nothing in the home

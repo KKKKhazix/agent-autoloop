@@ -37,16 +37,14 @@ const home = setup("backup");
 const hub = await import("./hub.ts");
 const { backup, restore, restoreLock } = await import("../cli/backup.ts");
 
-test("only one restore owns a home, and a lock left by a gone process is reclaimed", () => {
+test("only one restore owns a home, and a lock file left behind holds nothing up", () => {
   const target = join(scratch, "restore-lock");
   mkdirSync(target);
   const release = restoreLock(target);
   assert.throws(() => restoreLock(target), /另一个恢复正在进行/);
   release();
-  writeFileSync(join(target, "restore.lock"), "2147483647 old-owner");
-  const reclaimed = restoreLock(target);
-  reclaimed();
-  assert.ok(!existsSync(join(target, "restore.lock")));
+  assert.ok(existsSync(join(target, "restore.lock")));
+  restoreLock(target)();
 });
 
 const scratch = mkdtempSync(join(tmpdir(), "agent-autoloop-backup-"));
@@ -227,6 +225,8 @@ for (const count of [incoming.length, 2, 0]) {
       db.close();
       for (const name of incoming.slice(1, count)) writeFileSync(join(target, name), "old");
     }
+    // Left behind by any restore: an empty file, there before this one too.
+    writeFileSync(join(target, "restore.lock"), "");
     const names = readdirSync(target).sort();
     const contents = () => names.map((name) => readFileSync(join(target, name)));
     const before = contents();
