@@ -5,7 +5,6 @@ import { basename, dirname } from "node:path";
 import { RULES_FILE } from "./home.ts";
 import { loadPlugin } from "./plugins.ts";
 import * as hub from "./runtime.ts";
-import { changedFile } from "./watch.ts";
 import { AuthError, InputError, NotFound } from "../kernel/errors.ts";
 import { createHandler } from "../kernel/http.ts";
 
@@ -122,7 +121,8 @@ export function makeHandler(commit = "dev") {
   let settle: NodeJS.Timeout | undefined;
   // libuv 1.52 (Node 24.16+) on Windows asserts and exits on the first change in a folder named through an 8.3 short name.
   const watcher = watch(realpathSync.native(dirname(RULES_FILE)), (_event, file) => {
-    if (!changedFile(file, basename(RULES_FILE))) return;
+    // A watcher may know that something changed and not which file: that may be the rules.
+    if (file !== null && file !== basename(RULES_FILE)) return;
     clearTimeout(settle);
     settle = setTimeout(fire, RULES_SETTLE);
   });
