@@ -6,8 +6,9 @@
 // back past it, can't list the finished runs of a single rule, or can't fall back to paging the state when no rule is
 // given. A machine holding only the owner's key is offered the source's emit and tell, and asking for one is taken as
 // the owner's key or ends the server instead of being refused. An answer carrying both a choice and a text of its own,
-// or neither of them, is passed on for the hub to make sense of. A typo or inherited Object.prototype key in tool arguments reaches the hub and the
-// client sees success even though its undeclared field was accepted.
+// or neither of them, is passed on for the hub to make sense of. A typo in an answer field reaches the hub and the
+// client sees success even though its typed answer was lost; so does a field named like something every object
+// inherits, such as toString or __proto__.
 // Machine-readable hub results are missing from structuredContent or disagree with the JSON kept for text-only clients;
 // an array result is advertised as a 2025-11-25 structured object and strict clients reject it.
 // Cancelling a tool call leaves its HTTP request running or sends a late response; unknown, malformed or completed
