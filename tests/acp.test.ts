@@ -8,7 +8,8 @@
 // session something else has open just now is taken for one the agent refused, so the work is done again in a new one.
 // A U+2028 or U+2029 in anything the agent says, which JSON leaves as it is, cuts the line and ends the turn.
 // With edit access, a link in the folder that goes nowhere, or through such a link, passes for a new file inside it, and
-// writing through it lands outside. A malformed permission location crashes the bridge instead of being refused. A location on a nonexistent Windows drive or unreachable root recurses until stack overflow instead of being refused. Malformed
+// writing through it lands outside. A malformed permission location crashes the bridge instead of being refused, or one
+// on a Windows drive or share that isn't there overflows the stack. Malformed
 // permission options crash the bridge or select an option without a usable id. A permission request that gives only the
 // tool call's id is judged as if it had no kind;
 // what an earlier message said of the call hides what this one says, or a field left empty wipes what was known. A thought
