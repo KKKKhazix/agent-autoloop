@@ -14,8 +14,10 @@ const FIX_CLAIM = /已(?:经)?(?:修|改|补|重写|新增|增加|添加|加了|
 function keptHandling(reply: string) {
   if (!reply.startsWith("接受")) return KEPT_HANDLING.test(reply);
   // Verification and evidence can describe earlier rounds. Read the decision alone.
-  const decision = reply.split(/核实：|不做成检查：|检查：|结构：/, 1)[0];
-  if (/[，。；,;\n]\s*(?:本次)?无需修改代码[。！\s]*$/.test(decision)) return true;
+  let decision = reply.split(/(?:经)?核实：|不做成检查：|检查：|结构：/, 1)[0];
+  // A stated existing safeguard can explain a no-change decision. Never drop other changes.
+  if (!decision.startsWith("接受建议") && decision.includes("无需修改代码"))
+    decision = decision.replace(/([，。；,;\n]\s*)(?:现有|原有|既有)[^，。；,;\n]*?已经/g, "$1");
   if (FIX_CLAIM.test(decision)) return false;
   // Accepting a recommendation is a change even when the specific verb is unfamiliar.
   return !decision.startsWith("接受建议") || KEPT_HANDLING.test(decision.slice(4).replace(/^[。，；,; \n]+/, ""));
