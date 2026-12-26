@@ -6,13 +6,22 @@ const ROUND = /^第 (\d+) 轮(复核)?（([^）\n]+)，([a-z]+(?: \+ [a-z]+)*)�
 const ITEM = /^(\d+)\. /;
 const isRoundLine = (line: string) => /^第 \d+ 轮(?:复核)?（/.test(line);
 const isLowHeader = (line: string) => /^(?:低风险|建议)（/.test(line);
-/** How a 处理 reply opens when the code stays as it is. 接受 opens 接受风险 and 接受建议 alike: it keeps the code unless it says the code was fixed. */
+/** How a 处理 reply opens when the code stays as it is. */
 const KEPT_HANDLING =
   /^(?:不改|不修改|不采纳|保留|误报|不成立|不适用|无需|维持|设计如此|有意|不做|暂不|已知|代码不改|说明不改|按既有|按现有)/;
 /** Include adding checks and removing code, even in replies opening with 接受. */
-const FIX_CLAIM = /已(?:经)?(?:修|改|补|新增|增加|添加|加了|删|移除|调整|替换|更新)|修好|改好/;
-const keptHandling = (reply: string) =>
-  KEPT_HANDLING.test(reply) || (reply.startsWith("接受") && !FIX_CLAIM.test(reply));
+const FIX_CLAIM = /已(?:经)?(?:修|改|补|重写|新增|增加|添加|加了|加入|删|移除|调整|替换|更新)|修好|改好/;
+function keptHandling(reply: string) {
+  if (!reply.startsWith("接受")) return KEPT_HANDLING.test(reply);
+  // Verification and evidence can describe earlier rounds. Read the decision alone.
+  let decision = reply.split(/(?:经)?核实：|不做成检查：|检查：|结构：/, 1)[0];
+  // A stated existing safeguard can explain a no-change decision. Never drop other changes.
+  if (!decision.startsWith("接受建议") && decision.includes("无需修改代码"))
+    decision = decision.replace(/([，。；,;\n]\s*)(?:现有|原有|既有)[^，。；,;\n]*?已经/g, "$1");
+  if (FIX_CLAIM.test(decision)) return false;
+  // Accepting a recommendation is a change even when the specific verb is unfamiliar.
+  return !decision.startsWith("接受建议") || KEPT_HANDLING.test(decision.slice(4).replace(/^[。，；,; \n]+/, ""));
+}
 
 function section(body: string) {
   return /^## Codex 审查[ \t]*(?:\n|$(?![\s\S]))([\s\S]*?)(?=^## |$(?![\s\S]))/m.exec(body);
