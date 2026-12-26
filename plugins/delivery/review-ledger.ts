@@ -19,7 +19,7 @@ function keptHandling(text: string) {
   // Only a whole-decision "no change" can turn an existing safeguard into context.
   // "Not changing the API" leaves changes to the implementation in scope.
   const unchanged =
-    /^(?:这次|本轮|本次)?(?:不改|不修改|无需(?:重复|再)?(?:修改(?:代码)?|修复|改动|变动)|保留现状|维持原状)$/;
+    /^(?:这次|本轮|本次|当前)?(?:(?:不改|不修改|无需(?:重复|再)?(?:修改|修复?|改动?|变动))(?:代码)?|保留现状|维持原状)$/;
   const prior =
     /^(?:(?:因为|由于)?(?:上轮|上一轮|上次|之前|此前|原先)|原有|现有|既有).*?(?=[本这该]\s*(?:轮|次|[Pp][Rr]|合并请求|提交)|现在|但|另(?:外)?已|同时已|且已|$)/;
   // A ledger entry is not a change to the repository.
@@ -28,14 +28,8 @@ function keptHandling(text: string) {
   if (parts.some((p) => unchanged.test(p))) parts = parts.map((p) => p.replace(prior, ""));
   parts = parts.filter((p) => p && !recorded.test(p));
   if (parts.some((p) => FIX_CLAIM.test(p))) return false;
-  // Bare acceptance and accepting a suggestion need evidence even with an unfamiliar verb.
-  if (parts[0] === "接受" || decision.startsWith("接受建议"))
-    return KEPT_HANDLING.test(
-      parts
-        .join("\n")
-        .replace(/^接受(?:建议)?\s*(?:本次|本轮|这次)?/, "")
-        .trimStart(),
-    );
+  // A scoped exception such as "not changing the API" is not a keep decision.
+  if (parts[0] === "接受" || decision.startsWith("接受建议")) return parts.length > 1 && unchanged.test(parts[1]);
   return true;
 }
 
