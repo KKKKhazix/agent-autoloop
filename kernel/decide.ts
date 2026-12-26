@@ -498,12 +498,28 @@ function retryLater(draft: Draft, run: Row, result: Result) {
     stopRun(draft, run, "stopped", summary, words);
     return rejected;
   }
-  const parked = limitedUntil && !handedOn ? { parked: 1 } : run.parked ? { parked: null } : {};
-  put(draft, "runs", id, { state: "queued", not_before: iso(notBefore), ...parked, ...failure });
-  const waiting = rows(draft.view, "runs", { rule: run.rule, lane: run.lane, state: "queued" });
+  const waiting = rows(draft.view, "runs", { rule: run.rule, lane: run.lane, state: "queued" }).filter(
+    (other) => other.id !== id,
+  );
+  // A manual round queued while this one ran is the owner asking now: merge its event and keep its immediate start.
+  const manual = waiting.some((other) => other.manual);
+  const parked = manual
+    ? { parked: null }
+    : limitedUntil && !handedOn
+      ? { parked: 1 }
+      : run.parked
+        ? { parked: null }
+        : {};
+  put(draft, "runs", id, {
+    state: "queued",
+    not_before: manual ? draft.at : iso(notBefore),
+    ...(manual && { manual: 1 }),
+    ...parked,
+    ...failure,
+  });
   // As kept by finish: the session can come in only with the result, after the row given here was read.
   const own = draft.view.get("runs", id)!.session;
-  for (const other of waiting.filter((other) => other.id !== id)) {
+  for (const other of waiting) {
     for (const link of rows(draft.view, "run_events", { run_id: other.id })) {
       put(draft, "run_events", `${id}:${link.event_id}`, { run_id: id, event_id: link.event_id });
       set(draft, "run_events", `${other.id}:${link.event_id}`, null);
