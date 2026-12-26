@@ -9,6 +9,7 @@ import { test, type TestContext } from "node:test";
 import { settings } from "../plugins/delivery/project.ts";
 import { reviewDelivery, sharedPolicy } from "../plugins/delivery/review.ts";
 import { classifyRisk } from "../plugins/delivery/risk.ts";
+import { ledger, renderRound } from "../plugins/delivery/review-ledger.ts";
 
 const config = settings({
   repo: "example/app",
@@ -166,4 +167,51 @@ test("agent-only routing requires an explicit trusted exemption, even for unusua
     assert.deepEqual(await check(head, "builder", 1), { changed: true });
     assert.deepEqual(await check(head, "builder", 42, true), { changed: true });
   }
+});
+
+test("agent exemptions retain fix evidence and other agents retain risk rechecks", posix, async (t) => {
+  const { root, repo, main, file, commit, command, install } = setup(t);
+  file("other.ts", "first");
+  const first = commit();
+  const policy = sharedPolicy({
+    trusted_submitters: [42],
+    reviewers: { audit: { model: "m", effort: "high" } },
+    agents: { builder: [] },
+    default: ["audit"],
+  });
+  const base = ledger("");
+  const body = base
+    .append(
+      renderRound(base, "audit/m", ["high"], first, [
+        { level: "medium", title: "other.ts:1 内容错误", how: "读取", text: "结果不符" },
+      ]),
+    )
+    .replace(/处理：$/m, "处理：已修复");
+  const proof = ledger(body).rounds[0].digest;
+  const check = (sha: string, description: string, riskCommand?: string) =>
+    reviewDelivery(join(repo, ".git"), root, main, { number: 7, head: { sha }, body, labels: [] }, config, {
+      api: async () => assert.fail("no writes"),
+      reviewerId: () => 42,
+      policy,
+      verifyOnly: true,
+      reviewByAgent: true,
+      riskCommand,
+      statuses: (h) => [
+        { context: "delivery-agent/7", state: "success", description, creator: { id: 42 } },
+        ...(h === first
+          ? [{ context: "delivery-round/7/1", state: "success", description: proof, creator: { id: 42 } }]
+          : []),
+      ],
+    });
+  const missing = await check(first, "builder");
+  assert.ok("blocked" in missing && /还没有新的代码提交/.test(missing.blocked));
+  file("other.ts", "second");
+  const next = commit();
+  install('console.log(JSON.stringify({risk:"high",reason:"guard"}))');
+  assert.deepEqual(await check(next, "builder", command), { exempt: "builder" });
+  assert.deepEqual(await check(next, "other", command), { changed: true });
+  install("low()");
+  assert.deepEqual(await check(next, "other", command), []);
+  file("重要.ts", "changed");
+  assert.deepEqual(await check(commit(), "other"), { changed: true });
 });
