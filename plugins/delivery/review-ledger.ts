@@ -9,8 +9,8 @@ const isLowHeader = (line: string) => /^(?:低风险|建议)（/.test(line);
 /** How a 处理 reply opens when the code stays as it is. 接受 opens 接受风险 and 接受建议 alike: it keeps the code unless it says the code was fixed. */
 const KEPT_HANDLING =
   /^(?:不改|不修改|不采纳|保留|误报|不成立|不适用|无需|维持|设计如此|有意|不做|暂不|已知|代码不改|说明不改|按既有|按现有)/;
-/** 已修、已改、已补、修好: a reply saying the code was fixed. */
-const FIX_CLAIM = /已(?:经)?(?:修|改|补)|修好|改好/;
+/** Include adding checks and removing code, even in replies opening with 接受. */
+const FIX_CLAIM = /已(?:经)?(?:修|改|补|增|加|删|移除|调整|替换|更新)|修好|改好/;
 const keptHandling = (reply: string) =>
   KEPT_HANDLING.test(reply) || (reply.startsWith("接受") && !FIX_CLAIM.test(reply));
 
