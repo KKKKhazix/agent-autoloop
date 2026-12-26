@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { settings } from "../plugins/delivery/project.ts";
-import { reviewDelivery } from "../plugins/delivery/review.ts";
+import { reviewDelivery, sharedPolicy } from "../plugins/delivery/review.ts";
 import { classifyRisk } from "../plugins/delivery/risk.ts";
 
 const config = settings({
@@ -60,6 +60,7 @@ ${code}`,
     );
   }
   return {
+    root,
     repo,
     main,
     command,
@@ -121,4 +122,48 @@ test("unsupported changes do not disappear from an otherwise low risk diff", pos
   rmSync(join(repo, "file.png"));
   symlinkSync("new.ts", join(repo, "link"));
   assert.equal(classify(commit()).risk, "unknown");
+});
+
+test("agent-only routing requires an explicit trusted exemption, even for unusual diffs", posix, async (t) => {
+  const { root, repo, main, commit, file } = setup(t);
+  const policy = sharedPolicy({
+    trusted_submitters: [42],
+    reviewers: { reviewer: { model: "model", effort: "medium" } },
+    agents: { builder: [] },
+    default: ["reviewer"],
+    low_risk: [],
+  });
+  const check = (head: string, name: string, creator = 42, force = false, verifyOnly = true) =>
+    reviewDelivery(
+      join(repo, ".git"),
+      root,
+      main,
+      { number: 7, head: { sha: head }, body: "", labels: force ? [{ name: "deliver-review" }] : [] },
+      config,
+      {
+        api: async () => assert.fail("must not write"),
+        statuses: () => [
+          { context: "delivery-agent/7", state: "success", description: name, creator: { id: creator } },
+        ],
+        reviewerId: () => 42,
+        policy,
+        verifyOnly,
+        reviewByAgent: true,
+        onReview: () => assert.fail("unexpected reviewer"),
+      },
+    );
+  rmSync(join(repo, "docs.md"));
+  const docs = commit();
+  file("重要.ts", "privileged change");
+  const sensitive = commit();
+  file("binary", Buffer.from([0, 1, 2]));
+  const binary = commit();
+  for (const head of [docs, sensitive, binary]) {
+    assert.deepEqual(await check(head, "builder", 42, false, false), { exempt: "builder" });
+    assert.deepEqual(await check(head, "builder"), { exempt: "builder" });
+    for (const agent of ["other", "mixed", "unknown", ""])
+      assert.deepEqual(await check(head, agent), { changed: true });
+    assert.deepEqual(await check(head, "builder", 1), { changed: true });
+    assert.deepEqual(await check(head, "builder", 42, true), { changed: true });
+  }
 });
