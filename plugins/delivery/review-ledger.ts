@@ -10,14 +10,15 @@ const isLowHeader = (line: string) => /^(?:低风险|建议)（/.test(line);
 const KEPT_HANDLING =
   /^(?:不改|不修改|不采纳|保留|误报|不成立|不适用|无需|维持|设计如此|有意|不做|暂不|已知|代码不改|说明不改|按既有|按现有)/;
 /** Include adding checks and removing code, even in replies opening with 接受. */
-const FIX_CLAIM = /已(?:经)?(?:修|改|补|重写|新增|增加|添加|加了|删|移除|调整|替换|更新)|修好|改好/;
+const FIX_CLAIM = /已(?:经)?(?:修|改|补|重写|新增|增加|添加|加了|加入|删|移除|调整|替换|更新)|修好|改好/;
 function keptHandling(reply: string) {
   if (!reply.startsWith("接受")) return KEPT_HANDLING.test(reply);
   // Verification and evidence can describe earlier rounds. Read the decision alone.
   const decision = reply.split(/核实：|不做成检查：|检查：|结构：/, 1)[0];
-  const parts = decision.split(/[。，；,;\n]\s*/);
-  if (parts.some((p) => !/^(?:原有|现有|此前|上一轮)/.test(p) && FIX_CLAIM.test(p))) return false;
-  return !decision.startsWith("接受建议") || parts.some((p) => KEPT_HANDLING.test(p));
+  if (/[，。；,;\n]\s*(?:本次)?无需修改代码[。！\s]*$/.test(decision)) return true;
+  if (FIX_CLAIM.test(decision)) return false;
+  // Accepting a recommendation is a change even when the specific verb is unfamiliar.
+  return !decision.startsWith("接受建议") || KEPT_HANDLING.test(decision.slice(4).replace(/^[。，；,; \n]+/, ""));
 }
 
 function section(body: string) {
