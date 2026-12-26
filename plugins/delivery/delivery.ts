@@ -11,6 +11,7 @@ export type DeliveryIO = {
   enableAuto?(pr: any): Promise<void>;
   disableAuto(number: number): Promise<void>;
   verifyTools?(head: string): Promise<string | null>;
+  descriptionSince?(number: number): Promise<number>;
   contains(base: string, head: string): Promise<boolean>;
   prepareShip?(): void | Promise<void>;
   releaseRequired(base: string, head: string, patterns: string[]): Promise<boolean>;
@@ -189,6 +190,27 @@ export async function fullCheck(
   return finished(run) && required.every(finished) ? "passed" : "waiting";
 }
 
+// A PR description can change without changing the commit. Even an administrator merge must wait for its
+// newest independent check. An older success never overrides a pending, skipped or failed replacement.
+async function requiredCheck(name: string, number: number, head: string, io: DeliveryIO) {
+  const since = await io.descriptionSince?.(number);
+  if (since === undefined || !Number.isFinite(since)) throw new Error("无法确认合并请求说明的编辑时间");
+  const query = `check_name=${encodeURIComponent(name)}&filter=all&per_page=100`;
+  const { check_runs } = await io.api(`commits/${head}/check-runs?${query}`);
+  const newest = check_runs.filter((r: any) => r.name === name && r.head_sha === head).sort(newestFirst)[0];
+  if (
+    !newest ||
+    newest.app?.slug !== "github-actions" ||
+    (newest.pull_requests?.length && !newest.pull_requests.some((p: any) => p.number === number)) ||
+    newest.status !== "completed" ||
+    newest.conclusion === "cancelled" ||
+    !(Date.parse(newest.started_at) >= since)
+  )
+    return false;
+  if (newest.conclusion !== "success") throw new DeliveryRefusal(`“${name}”没有通过。请核对说明并重新交付。`, head);
+  return true;
+}
+
 export async function waitLive(merged: string, config: Settings, io: DeliveryIO, head?: string) {
   if (!config.health) return;
   if (head) await io.report?.("shipping", head, { merge: merged });
@@ -300,6 +322,7 @@ export async function deliver(
   let round = 0;
   if (io.checkRerun?.head !== head) io.checkRerun = { head, began: io.askedAt ?? io.now?.() ?? Date.now() };
   const began = io.checkRerun.began;
+  let requiredSince: number | undefined;
   let prechecked: {
     head: string;
     base: string;
@@ -491,6 +514,18 @@ export async function deliver(
             throw new DeliveryRefusal(`完整检查没有通过。查看 https://github.com/${repo}/pull/${number}/checks`, head);
           }
           if (state === "passed" || pr.auto_merge) {
+            if (config.check.required && !(await requiredCheck(config.check.required, number, head, io))) {
+              await stopAuto();
+              const now = io.now?.() ?? Date.now();
+              requiredSince ??= now;
+              if (now - requiredSince > 180_000)
+                throw new DeliveryRefusal(
+                  `还没有看到当前说明的“${config.check.required}”结果，请核实后重新交付。`,
+                  head,
+                );
+              await io.wait();
+              continue;
+            }
             // Once this PR's own check is green, take the per-repo merge lock so only the final sync/merge serializes.
             if (!inLock && io.withMergeLock && !pr.auto_merge) {
               prechecked = { head, base, reviewed, exempt, after, checkStartedAt };
