@@ -569,7 +569,7 @@ test("a round keeps its credit when the same model reviewed at the same depth, w
   assert.ok(!reviewCovers(recorded, [command], ["high"]));
 });
 
-test("处理 opening with 接受 keeps the code unless it says the code was fixed", () => {
+test("接受 needs a fix unless the decision explicitly accepts risk or keeps the code", () => {
   const base = ledger("");
   const body = base.append(
     renderRound(base, "codex/m", ["high"], "a".repeat(40), [
@@ -600,6 +600,20 @@ test("处理 opening with 接受 keeps the code unless it says the code was fixe
     "接受风险，不改代码，原有流程文档已更新",
     "接受风险，不改，现有保护已经移除",
     "接受，上一轮已修，本轮不改代码，原有权限已替换",
+    "接受风险，上一轮遗漏的回归测试已补齐，无需修改代码",
+    "接受风险，之前出错的入口已修正，本轮不改代码",
+    "接受风险，此前少掉的断言已添加，本轮不改代码",
+    "接受意见，修复了重复提交问题",
+    "接受该建议，修正了金额计算",
+    "接受风险，无需修改代码，现有检查已补上超时场景",
+    "接受风险，现有流程已补上校验，本轮不改代码",
+    "接受，现有校验已补测试，不改代码",
+    "接受建议，原有措施已调整为新的重试策略，不改代码",
+    "接受风险，本轮不改代码，现有检查已更新",
+    "接受风险，不改，上一轮已修但这次已更新文档",
+    "接受风险，不改，上一轮已修，已补测试",
+    "接受建议，本轮不改代码，换成新的文案",
+    "接受风险，修复了提示，代码不改",
     "接受建议，换成统一解析，无需修改代码以外的文档",
     "接受，换成统一解析，不改命令",
     "接受风险，现有流程已改好但本轮已补文档，本次不改业务",
@@ -648,6 +662,13 @@ test("处理 opening with 接受 keeps the code unless it says the code was fixe
     "接受，上一轮已修，本次不修改代码",
     "接受风险，本轮不改代码，上一轮已更新文档",
     "接受建议，上一轮已改过说明，本轮不改代码",
+    "接受，现有校验覆盖了该场景，本轮不改",
+    "接受建议，现有校验覆盖了该场景，本轮不改",
+    "接受，保留现有行为，原因是需要兼容旧版接单程序",
+    "接受，暂不处理，已有人工复核",
+    "接受风险，上轮已补齐回归测试，本轮不改",
+    "接受风险，本轮不改，因为此前已修复",
+    "接受风险，既有保护有效，保留原状",
     "接受风险，本轮不改，上一轮已把权限校验改好",
     "接受风险，本轮不改，上一轮已经修好",
     "接受建议，本轮不改，现有流程已添加校验",
