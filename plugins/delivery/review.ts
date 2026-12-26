@@ -1,5 +1,6 @@
 // The review before a merge. Only plain-text snapshots of git blobs leave the bare store: no checkout, no symlinks,
 // no executable bits, so nothing from the pull request can run here.
+import { classifyRisk } from "./risk.ts";
 import { commandLine } from "../../host/command.ts";
 import { execFile, execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -493,6 +494,7 @@ type ReviewOptions = {
   statuses: (sha: string) => any[];
   reviewerId: () => number;
   policy?: SharedPolicy;
+  riskCommand?: string;
   verifyOnly?: boolean;
   onReview?: () => void | Promise<void>;
   repo?: string;
@@ -620,16 +622,20 @@ export async function reviewDelivery(
   const rebased = history === "rebased";
 
   const changed = scope(bare, main, head, config);
-  if (!changed.needsReview && !rewound)
+  const contentMode = options.riskCommand !== undefined;
+  if (!changed.needsReview && !rewound && (!contentMode || !changed.paths.length))
     return current.rounds.length || current.unhandled.length ? unhandled(current) : { docsOnly: true };
 
   const trusted = policy?.trusted_submitters ?? config.review.trusted;
   const agents = policy?.agents ?? config.review.agents;
   const agent = Object.keys(agents).length ? declaredAgent(bare, main, head, pr.number, trusted, statuses) : null;
   const reviewOnlyLabel = pr.labels.some((label: any) => label.name === "deliver-review");
-  const highRisk = changed.mustReview;
+  const highRisk =
+    options.riskCommand === undefined
+      ? changed.mustReview
+      : classifyRisk(bare, main, head, config, options.riskCommand).risk !== "low";
   // A rewound branch is never exempt: whatever it now holds, the findings it may bring back get checked.
-  const required = rewound || highRisk || reviewOnlyLabel;
+  const required = rewound || highRisk || reviewOnlyLabel || (contentMode && !!latestRound?.actionable);
   const reviewers = selectReview(config, agent, required, policy);
   if (!reviewers.length) return current.unhandled.length ? unhandled(current) : { exempt: agent! };
 
