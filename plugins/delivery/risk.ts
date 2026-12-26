@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, join } from "node:path";
-import { git, matches, type Settings } from "./project.ts";
+import { DIFF, git, matches, type Settings } from "./project.ts";
 
 type Risk = { risk: "low" | "high" | "unknown"; reason: string };
 const unknown: Risk = { risk: "unknown", reason: "无法完整分析改动或本地风险程序未返回有效结果" };
@@ -50,9 +50,7 @@ function readChanges(bare: string, main: string, head: string, config: Settings)
     "-z",
     "--patch",
     "--no-color",
-    "--no-renames",
-    "--no-ext-diff",
-    "--no-textconv",
+    ...DIFF,
     "--ignore-submodules=none",
     "-U0",
     main,
