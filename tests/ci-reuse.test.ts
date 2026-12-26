@@ -1,3 +1,4 @@
+// Failure modes: trusting a different base, tree, fork, or a matrix with missing, skipped or incomplete work.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { verified } from "../scripts/ci-reuse.ts";
