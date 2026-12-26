@@ -592,6 +592,26 @@ export function findingPath(title: string) {
   return found?.[1] ?? found?.[2];
 }
 
+function missingFix(latestRound: Round, config: Settings, diff: ReturnType<typeof scope> | null) {
+  // If the lead claimed a fix in 处理： (rather than an explicit 不改/保留/误报 decision) without pushing a new
+  // code commit since the reviewed head, refuse so a forgotten `git push` cannot slip past as "already fixed".
+  // A finding on one of the project's internal documents is answered by taking the text out, so for a round
+  // whose claimed fixes all name such a document any push counts; a finding on anything else still needs code.
+  const onProse = latestRound.claimedFixed.every((n) => {
+    const path = findingPath(latestRound.titles.get(n) ?? "");
+    return !!path && matches(path, config.internal);
+  });
+  const pushedFix = !!diff && (diff.needsReview || (onProse && diff.paths.length > 0));
+  if (!pushedFix && latestRound.claimedFixed.length > 0) {
+    const items = latestRound.claimedFixed.map((n) => `第 ${n} 条`).join("、");
+    return {
+      blocked:
+        `${items} 写了修复说明，但分支相对上一轮审查（${latestRound.head.slice(0, 7)}）还没有新的${onProse ? "" : "代码"}提交。` +
+        `请先推送修复提交后再交付；如果决定不改，请把对应“处理：”明确写为“不改，原因……”。`,
+    };
+  }
+}
+
 export async function reviewDelivery(
   bare: string,
   snapshot: string,
@@ -623,8 +643,7 @@ export async function reviewDelivery(
   const rebased = history === "rebased";
 
   const byAgent = options.reviewByAgent;
-  if (byAgent && (!policy || options.riskCommand !== undefined))
-    throw new Error("--review-by-agent 需要共用审查策略，且不能同时指定 --risk-command");
+  if (byAgent && !policy) throw new Error("--review-by-agent 需要共用审查策略");
   const changed = scope(bare, main, head, config);
   const contentMode = options.riskCommand !== undefined;
   if (!byAgent && !changed.needsReview && !rewound && (!contentMode || !changed.paths.length))
@@ -634,19 +653,27 @@ export async function reviewDelivery(
   const agents = policy?.agents ?? config.review.agents;
   const agent = Object.keys(agents).length ? declaredAgent(bare, main, head, pr.number, trusted, statuses) : null;
   const reviewOnlyLabel = pr.labels.some((label: any) => label.name === "deliver-review");
+  // An agent-only exemption is independent of the diff. For everyone else risk still governs rechecks.
+  const sourcePlan = byAgent
+    ? selectReview(config, agent, reviewOnlyLabel || agent === null || !Object.hasOwn(agents, agent), policy)
+    : undefined;
   const highRisk =
-    !byAgent &&
+    sourcePlan?.length !== 0 &&
     (options.riskCommand === undefined
       ? changed.mustReview
       : classifyRisk(bare, main, head, config, options.riskCommand).risk !== "low");
-  // Agent-only mode never grants the low-risk fallback. Unlisted or untrusted declarations need the default review.
-  const required =
-    reviewOnlyLabel ||
-    (byAgent
-      ? agent === null || !Object.hasOwn(agents, agent)
-      : rewound || highRisk || (contentMode && !!latestRound?.actionable));
-  const reviewers = selectReview(config, agent, required, policy);
-  if (!reviewers.length) return current.unhandled.length ? unhandled(current) : { exempt: agent! };
+  const required = reviewOnlyLabel || rewound || highRisk || (contentMode && !!latestRound?.actionable);
+  const reviewers = sourcePlan ?? selectReview(config, agent, required, policy);
+  const since = latestRound && !rebased ? resolveCommit(bare, latestRound.head) : undefined;
+  const sinceDiff = () => (history === "same" ? null : since ? scope(bare, main, head, config, since) : changed);
+  if (!reviewers.length) {
+    if (current.unhandled.length) return unhandled(current);
+    if (byAgent && latestRound?.claimedFixed.length) {
+      const problem = missingFix(latestRound, config, sinceDiff());
+      if (problem) return problem;
+    }
+    return { exempt: agent! };
+  }
 
   const signature = reviewSignature(reviewers);
   const efforts = reviewers.map((reviewer) => reviewer.effort ?? "high");
@@ -654,49 +681,31 @@ export async function reviewDelivery(
   const policyCovered = !rewound && !!lastFull && reviewCovers(lastFull, reviewers, efforts);
 
   let isRecheck = false;
-  let since: string | undefined;
   let outstanding = changed;
   let runEfforts = efforts;
   let promptCheck: { recheck: boolean; record: string; since: boolean } | undefined;
 
   if (policyCovered && latestRound) {
     if (current.unhandled.length) return unhandled(current);
-    since = !rebased ? resolveCommit(bare, latestRound.head) : undefined;
-    const sinceDiff = history === "same" ? null : since ? scope(bare, main, head, config, since) : changed;
-
+    const diff = sinceDiff();
     if (latestRound.actionable > 0) {
-      // If the lead claimed a fix in 处理： (rather than an explicit 不改/保留/误报 decision) without pushing a new
-      // code commit since the reviewed head, refuse so a forgotten `git push` cannot slip past as "already fixed".
-      // A finding on one of the project's internal documents is answered by taking the text out, so for a round
-      // whose claimed fixes all name such a document any push counts; a finding on anything else still needs code.
-      const onProse = latestRound.claimedFixed.every((n) => {
-        const path = findingPath(latestRound.titles.get(n) ?? "");
-        return !!path && matches(path, config.internal);
-      });
-      const pushedFix = !!sinceDiff && (sinceDiff.needsReview || (onProse && sinceDiff.paths.length > 0));
-      if (!pushedFix && latestRound.claimedFixed.length > 0) {
-        const items = latestRound.claimedFixed.map((n) => `第 ${n} 条`).join("、");
-        return {
-          blocked:
-            `${items} 写了修复说明，但分支相对上一轮审查（${latestRound.head.slice(0, 7)}）还没有新的${onProse ? "" : "代码"}提交。` +
-            `请先推送修复提交后再交付；如果决定不改，请把对应“处理：”明确写为“不改，原因……”。`,
-        };
-      }
+      const problem = missingFix(latestRound, config, diff);
+      if (problem) return problem;
       // Every high/medium finding has been explicitly answered by the lead developer.
       // Reviewer has no veto: if no new code was pushed, or this is an ordinary path, or the single high-risk fix
       // recheck already ran, proceed directly to checks & merge.
-      if (!sinceDiff || !sinceDiff.needsReview || recheckDone(current) || (!highRisk && !reviewOnlyLabel)) {
+      if (!diff || !diff.needsReview || recheckDone(current) || (!highRisk && !reviewOnlyLabel)) {
         return [];
       }
       // High-risk path (or explicit --review) with new code fixes after Round 1: run one lightweight same-session recheck.
       isRecheck = true;
-      outstanding = sinceDiff;
+      outstanding = diff;
       runEfforts = efforts.map(recheckEffort);
       promptCheck = { recheck: true, record: latestRound.text, since: !!since };
     } else {
       // Previous round found no actionable items: only review genuinely new code commits pushed afterwards.
-      if (!sinceDiff || !sinceDiff.needsReview) return [];
-      outstanding = sinceDiff;
+      if (!diff || !diff.needsReview) return [];
+      outstanding = diff;
     }
   } else if (latestRound?.actionable) {
     // Policy/reviewer upgraded or branch rewound: fresh full review with prior actionable findings in context.
