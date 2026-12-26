@@ -95,6 +95,9 @@ export function settings(value: any, testLocalHealth = false): Settings {
   };
 }
 
+// Treat both sides of renames as changes and never execute a project's diff or text filters.
+export const DIFF = ["--no-renames", "--no-ext-diff", "--no-textconv"];
+
 export function git(root: string, ...args: string[]) {
   const options = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "core.quotePath=false"];
   return execFileSync("git", [...options, ...args], {
@@ -104,6 +107,15 @@ export function git(root: string, ...args: string[]) {
     maxBuffer: 32 * 1024 * 1024,
     stdio: ["ignore", "pipe", "pipe"],
   }).trim();
+}
+
+export function resolveCommit(bare: string, ref: string) {
+  try {
+    return git(bare, "rev-parse", "--verify", `${ref}^{commit}`);
+  } catch (error) {
+    if ((error as { status?: number }).status === 128) return undefined;
+    throw error;
+  }
 }
 
 export function readMainSettings(root: string, testLocalHealth = false, ref = "origin/main") {
@@ -126,18 +138,7 @@ export const matches = (name: string, patterns: string[]) =>
 export function releaseRequired(root: string, base: string, head: string, patterns: string[]) {
   const isAncestor = spawnSync("git", ["merge-base", "--is-ancestor", base, head], { cwd: root, stdio: "ignore" });
   if (isAncestor.status !== 0) return true;
-  const records = git(
-    root,
-    "diff",
-    "--raw",
-    "-z",
-    "--no-renames",
-    "--no-ext-diff",
-    "--no-textconv",
-    base,
-    head,
-    "--",
-  ).split("\0");
+  const records = git(root, "diff", "--raw", "-z", ...DIFF, base, head, "--").split("\0");
   for (let index = 0; index + 1 < records.length; index += 2) {
     const modes = records[index].replace(/^:/, "").split(" ").slice(0, 2);
     const plainFile = modes.every((mode) => PLAIN_FILE_MODES.includes(mode));

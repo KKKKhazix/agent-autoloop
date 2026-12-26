@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Finding } from "./review.ts";
+import type { Finding } from "./reviewer.ts";
 
 const SECTION = "## Codex 审查";
 const ROUND = /^第 (\d+) 轮(复核)?（([^）\n]+)，([a-z]+(?: \+ [a-z]+)*)，审到 ([0-9a-f]{7,40})）：/gm;
