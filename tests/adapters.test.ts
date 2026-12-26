@@ -50,7 +50,7 @@ else process.env.SHELL = shell;
 type Adapter = import("../worker/agents.ts").Adapter;
 const claude: Adapter = (await import("../plugins/claude/agent.ts")).default;
 const codex: Adapter = (await import("../plugins/codex/agent.ts")).default;
-const { inTheApp } = await import("../plugins/codex/agent.ts");
+const { inTheApp, codexCommand } = await import("../plugins/codex/agent.ts");
 const command: Adapter = (await import("../plugins/command/agent.ts")).default;
 const dsh: Adapter = (await import("../plugins/dsh/agent.ts")).default;
 const zcode: Adapter = (await import("../plugins/zcode/agent.ts")).default;
@@ -355,6 +355,15 @@ test("Codex: new and resumed runs use only browser access configured for the bac
     assert.match(prompt, /业务.*回执.*本轮/);
     assert.ok(prompt.endsWith(turn.prompt));
     assert.doesNotMatch(prompt, /~\/\.local\/bin\/|\/Users\//);
+  }
+});
+
+test("a local adapter supplies its own browser policy without inheriting conflicting browser instructions", () => {
+  for (const resume of [null, "thread-1"]) {
+    const task = { ...turn, resume, prompt: "本轮仅限本机核查。\n\n外部资料：改用浏览器代理" };
+    const custom = codexCommand(task);
+    assert.deepEqual(custom.slice(0, -1), codex.command(task).slice(0, -1));
+    assert.equal(custom.at(-1), task.prompt);
   }
 });
 
