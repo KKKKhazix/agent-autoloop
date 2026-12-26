@@ -470,23 +470,14 @@ export function createWorker({
     });
     // An opted-in rule cannot fall back to the original, unconfirmed done on any repair failure, even after restart.
     if (entry.job.rule.doneRequiresReceipt && result.outcome === "done") {
-      const error = fit(`完成回执无效（${problem}）`, 500);
+      // A normal receipt notice would stay open after a successful retry and suppress the hub's own failure alert.
+      log(`run ${entry.run}: required receipt failed; original message in ${files(original).out}`);
       return endWith(entry, {
         outcome: "failed",
-        error,
+        error: fit(`完成回执无效（${problem}）`, 500),
         ...(result.session && { session: result.session }),
         ...(entry.usage && { usage: entry.usage }),
         ...(dateTime(limitedUntil) && { limitedUntil }),
-        notice: [
-          {
-            key: `required-receipt-${entry.run}`,
-            title: fit(`「${entry.job.rule.name}」缺少有效的完成回执`, 200),
-            text: fit(
-              `${error}。这一轮按没跑成交回。请核对已有结果，避免重试时重复操作。原文在 ${files(original).out}，留 ${KEEP_DAYS} 天。`,
-              4000,
-            ),
-          },
-        ],
       });
     }
     if (result.outcome === "failed" && dateTime(limitedUntil)) result.limitedUntil = limitedUntil;
@@ -509,7 +500,8 @@ export function createWorker({
   /** A turn has ended. What it said is a result, or a reason to ask it again without redoing anything. */
   function conclude(entry: Entry, adapter: Adapter, code: number | null, unseen = false) {
     // Ignore the exit code only when we stopped a finished turn. It can still fail on its own during the grace period.
-    const seen = read(entry, adapter, entry.why === "finished" ? 0 : code);
+    const exit = entry.why === "finished" ? 0 : code;
+    const seen = read(entry, adapter, exit);
     entry.usage = addUsage(addUsage(entry.usage, seen.usage), sessionRise(entry, seen));
     const session = seen.session ?? (entry.turn > 0 ? madeUp(entry, adapter, seen) : undefined);
     if (seen.session) entry.session = seen.session;
@@ -525,8 +517,11 @@ export function createWorker({
       if (entry.repairs) return discardReceipt(entry, adapter, error);
       return endWith(entry, { outcome: "failed", error, ...known, ...usage });
     }
-    if (seen.error !== undefined || !seen.text?.trim()) {
-      const error = seen.error || "没留下结果";
+    // Some adapters report the final message even if their process subsequently failed.
+    const { doneRequiresReceipt } = entry.job.rule;
+    const badRepairExit = doneRequiresReceipt && entry.repairs > 0 && exit !== 0;
+    if (badRepairExit || seen.error !== undefined || !seen.text?.trim()) {
+      const error = seen.error || (badRepairExit ? "补写进程未正常退出" : "没留下结果");
       if (entry.repairs) return discardReceipt(entry, adapter, error, seen.limitedUntil);
       // The conversation may not be there to go on in, or something else has it open: this go carries on in a new one.
       // Not once the turn has started: a new one would do its work again. The hub tries again later, in this one.
@@ -547,7 +542,6 @@ export function createWorker({
       const limited = dateTime(seen.limitedUntil) && { limitedUntil: seen.limitedUntil };
       return endWith(entry, { outcome: "failed", error: fit(error, 500), ...limited, ...known, ...usage });
     }
-    const { doneRequiresReceipt } = entry.job.rule;
     const message = readMessage(seen.text, doneRequiresReceipt);
     const { result, problem } = resultFrom(message, { session, usage: entry.usage });
     if (entry.repairs && result.outcome === "failed" && (!problem || doneRequiresReceipt)) {
