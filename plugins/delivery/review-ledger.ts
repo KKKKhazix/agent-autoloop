@@ -21,12 +21,15 @@ function keptHandling(reply: string) {
     /(?:^|[，。；,;\n]\s*)(?:这次|本轮|本次)?(?:不改|不修改|无需(?:重复|再)?(?:改|修|变动)|保留现状|维持原状)/.test(
       decision,
     );
-  const parts = decision.split(/[，。；,;\n]/).map((part) => part.trim());
-  const prior = /^(?:上轮|上一轮|上次|之前|此前|原先|原有|现有|既有).*?(?=本轮|这次|本次|这轮|现在|$)/;
-  if (parts.some((part) => FIX_CLAIM.test(unchanged ? part.replace(prior, "") : part))) return false;
+  const prior =
+    /^(?:上轮|上一轮|上次|之前|此前|原先|原有|现有|既有).*?(?=[本这该]\s*(?:轮|次|[Pp][Rr]|合并请求|提交)|现在|但|另(?:外)?已|同时已|且已|$)/;
+  const parts = decision
+    .split(/[，。；,;\n]/)
+    .map((part) => (unchanged ? part.trim().replace(prior, "") : part.trim()));
+  if (parts.some((part) => FIX_CLAIM.test(part))) return false;
   // Bare acceptance and accepting a suggestion need evidence even with an unfamiliar verb.
   if (parts[0] === "接受" || decision.startsWith("接受建议"))
-    return KEPT_HANDLING.test(decision.replace(/^接受(?:建议)?[。，；,;\s]*(?:本次|本轮|这次)?/, ""));
+    return KEPT_HANDLING.test(parts.join("\n").replace(/^接受(?:建议)?\s*(?:本次|本轮|这次)?/, ""));
   return true;
 }
 
