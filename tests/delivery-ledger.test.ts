@@ -579,6 +579,14 @@ test("处理 opening with 接受 keeps the code unless it says the code was fixe
   const claimed = (reply: string) => ledger(body.replace(/处理：$/m, `处理：${reply}`)).rounds[0].claimedFixed;
   for (const reply of [
     "已修复提示",
+    "接受，已将校验移到入口",
+    "接受，已统一两个入口的处理逻辑",
+    "接受，调整错误提示",
+    "接受风险，不改，原有流程已添加校验，但本轮已更新文档",
+    "接受风险，不改，上一轮已补测试。本轮已将校验移到入口",
+    "接受风险，现有入口已改为统一校验",
+    "接受风险，已统一两个入口的处理逻辑",
+    "接受风险，现有配置本轮已更新，无需修改代码",
     "接受建议，已修复提示",
     "接受这个限制，已修复提示",
     "接受建议，已经改好了",
@@ -599,6 +607,12 @@ test("处理 opening with 接受 keeps the code unless it says the code was fixe
     assert.deepEqual(claimed(reply), [1], reply);
   for (const reply of [
     "不改，保留原文",
+    "接受风险，不改，上一轮已补回归测试，本轮无需重复修改",
+    "接受风险，不改，现有流程已添加权限校验",
+    "接受风险，现有流程已更新，无需修改代码",
+    "接受风险，原有措施已新增限制，本次不改",
+    "接受，不改，既有流程已调整",
+    "接受风险，本轮不改，现有权限已经修正。核实：原有保护有效",
     "接受风险，不改",
     "接受当前风险，不改",
     "接受风险，不改，现有凭据已加密存储",

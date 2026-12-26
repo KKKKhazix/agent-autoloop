@@ -10,17 +10,24 @@ const isLowHeader = (line: string) => /^(?:低风险|建议)（/.test(line);
 const KEPT_HANDLING =
   /^(?:不改|不修改|不采纳|保留|误报|不成立|不适用|无需|维持|设计如此|有意|不做|暂不|已知|代码不改|说明不改|按既有|按现有)/;
 /** Include adding checks and removing code, even in replies opening with 接受. */
-const FIX_CLAIM = /已(?:经)?(?:修|改|补|重写|新增|增加|添加|加了|加入|删|移除|调整|替换|更新)|修好|改好/;
+const FIX_CLAIM = /已(?:经)?(?:将|把|统一|修|改|补|重写|新增|增加|添加|加了|加入|删|移除|调整|替换|更新)|修好|改好/;
 function keptHandling(reply: string) {
   if (!reply.startsWith("接受")) return KEPT_HANDLING.test(reply);
   // Verification and evidence can describe earlier rounds. Read the decision alone.
-  let decision = reply.split(/(?:经)?核实：|不做成检查：|检查：|结构：/, 1)[0];
-  // A stated existing safeguard can explain a no-change decision. Never drop other changes.
-  if (!decision.startsWith("接受建议") && decision.includes("无需修改代码"))
-    decision = decision.replace(/([，。；,;\n]\s*)(?:现有|原有|既有)[^，。；,;\n]*?已经/g, "$1");
-  if (FIX_CLAIM.test(decision)) return false;
-  // Accepting a recommendation is a change even when the specific verb is unfamiliar.
-  return !decision.startsWith("接受建议") || KEPT_HANDLING.test(decision.slice(4).replace(/^[。，；,; \n]+/, ""));
+  const decision = reply.split(/(?:经)?核实：|不做成检查：|检查：|结构：/, 1)[0];
+  // With an explicit no-change decision an earlier safeguard is context, not a new fix.
+  // Strip just its first completion marker, never a second or current-round claim.
+  const unchanged =
+    /(?:^|[，。；,;\n]\s*)(?:这次|本轮|本次)?(?:不改|不修改|无需(?:重复|再)?(?:改|修|变动)|保留现状|维持原状)/.test(
+      decision,
+    );
+  const parts = decision.split(/[，。；,;\n]/).map((part) => part.trim());
+  const prior = /^(?:上轮|上一轮|上次|之前|此前|原先|原有|现有|既有)(?:(?!本轮|这次|本次|这轮|现在).)*?已(?:经)?/;
+  if (parts.some((part) => FIX_CLAIM.test(unchanged ? part.replace(prior, "") : part))) return false;
+  // Bare acceptance and accepting a suggestion need evidence even with an unfamiliar verb.
+  if (parts[0] === "接受" || decision.startsWith("接受建议"))
+    return unchanged || KEPT_HANDLING.test(decision.replace(/^接受(?:建议)?[。，；,; \n]*/, ""));
+  return true;
 }
 
 function section(body: string) {
