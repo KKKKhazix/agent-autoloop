@@ -98,12 +98,15 @@ export const cardInputs = {
   tell(draft: Draft, key: string, title: string, text: string) {
     const told = createCard(draft, { key, title, text, kind: "notice", fyi: true, once: true });
     if (!told.duplicate) return told;
-    // Said again after every channel gave up on it: it gets another go.
-    const givenUp = rows(draft.view, "deliveries", { card_id: told.card, given_up: 1 });
-    for (const { card_id, channel } of givenUp) {
+    // Said again after a channel didn't get it: every channel still without this version gets another go.
+    const card = draft.view.get("cards", told.card)!;
+    const waiting = rows(draft.view, "deliveries", { card_id: told.card }).filter(
+      (delivery) => delivery.version < card.version,
+    );
+    for (const { card_id, channel } of waiting) {
       put(draft, "deliveries", `${card_id}:${channel}`, { given_up: 0, ...NOT_TRYING });
     }
-    if (!givenUp.length) return told;
+    if (!waiting.length) return told;
     put(draft, "cards", told.card, { title, text, created_at: draft.at, closed_at: draft.at });
     return { ...told, duplicate: false };
   },
