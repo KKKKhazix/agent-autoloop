@@ -16,12 +16,12 @@ function keptHandling(text: string) {
   if (!reply.startsWith("接受")) return KEPT_HANDLING.test(reply);
   // Verification and evidence can describe earlier rounds. Read the decision alone.
   const decision = reply.split(/(?:经)?核实：|不做成检查：|(?:新增)?检查：|结构：/, 1)[0];
-  // Only a whole-decision "no change" can turn an existing safeguard into context.
-  // "Not changing the API" leaves changes to the implementation in scope.
+  // Keep explicit history and existing safeguards separate from work on existing files.
+  // "No code changes" still allows changes to a document, test, or configuration.
   const unchanged =
     /^(?:这次|本轮|本次|当前)?(?:(?:不改|不修改|无需(?:重复|再)?(?:修改|修复?|改动?|变动))(?:代码)?|保留现状|维持原状)$/;
   const prior =
-    /^(?:(?:因为|由于)?(?:上轮|上一轮|上次|之前|此前|原先)|原有|现有|既有).*?(?=[本这该]\s*(?:轮|次|[Pp][Rr]|合并请求|提交)|现在|但|另(?:外)?已|同时已|且已|$)/;
+    /^(?:因为|由于)?(?:上轮|上一轮|上次|之前|此前|原先|(?:原有|现有|既有)(?:流程|检查|措施|权限|保障|保护|校验)(?=已(?!经?(?:删|移除|替换)))).*?(?=[本这该]\s*(?:轮|次|[Pp][Rr]|合并请求|提交)|现在|但|另(?:外)?已|同时已|且已|$)/;
   // A ledger entry is not a change to the repository.
   const recorded = /^已(?:经)?(?:将|把)(?:风险|原因|理由)(?:写入|记入|记录在)(?:审查|评审)记录$/;
   let parts = decision.split(/[，。；,;\n]/).map((p) => p.trim());
