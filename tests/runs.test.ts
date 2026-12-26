@@ -320,6 +320,35 @@ test("a failed run comes back later with what came in meanwhile, in its own sess
   assert.equal(told()[0].state, "closed", "once it has worked the failing card closes by itself");
 });
 
+test("a required receipt failure uses the self-closing failure alert even for a quiet rule", async () => {
+  clean();
+  const hub = await import("./hub.ts");
+  const before = hub.getView().get("config", "rules")!.value;
+  const next = structuredClone(before);
+  next.rules[0].tell = "never";
+  next.rules[0].doneRequiresReceipt = true;
+  try {
+    hub.execute("rules", [next], at(0));
+    ingest("app", note(1), at(1));
+    for (const minute of [1, 6, 16]) {
+      const job = claim("w1", at(minute))!;
+      assert.equal(job.rule.doneRequiresReceipt, true);
+      finish(job.run, job.token, { outcome: "failed", error: "完成回执无效" }, at(minute));
+    }
+    const job = claim("w1", at(36))!;
+    assert.deepEqual(all("SELECT key, state, quiet FROM cards"), [
+      { key: `run:${job.run}:failing`, state: "open", quiet: 0 },
+    ]);
+    finish(job.run, job.token, { outcome: "done", summary: "已核实" }, at(37));
+    assert.deepEqual(
+      told().map((card) => card.state),
+      ["closed"],
+    );
+  } finally {
+    hub.execute("rules", [before], at(38));
+  }
+});
+
 test("the failing card carries the last line of a long error, its end when it's long, and says where the whole of it is", () => {
   clean();
   ingest("app", note(1), at(0));
