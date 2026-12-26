@@ -494,6 +494,7 @@ type ReviewOptions = {
   statuses: (sha: string) => any[];
   reviewerId: () => number;
   policy?: SharedPolicy;
+  reviewByAgent?: boolean;
   riskCommand?: string;
   verifyOnly?: boolean;
   onReview?: () => void | Promise<void>;
@@ -621,9 +622,12 @@ export async function reviewDelivery(
   const rewound = history === "rewound";
   const rebased = history === "rebased";
 
+  const byAgent = options.reviewByAgent;
+  if (byAgent && (!policy || options.riskCommand !== undefined))
+    throw new Error("--review-by-agent 需要共用审查策略，且不能同时指定 --risk-command");
   const changed = scope(bare, main, head, config);
   const contentMode = options.riskCommand !== undefined;
-  if (!changed.needsReview && !rewound && (!contentMode || !changed.paths.length))
+  if (!byAgent && !changed.needsReview && !rewound && (!contentMode || !changed.paths.length))
     return current.rounds.length || current.unhandled.length ? unhandled(current) : { docsOnly: true };
 
   const trusted = policy?.trusted_submitters ?? config.review.trusted;
@@ -631,11 +635,16 @@ export async function reviewDelivery(
   const agent = Object.keys(agents).length ? declaredAgent(bare, main, head, pr.number, trusted, statuses) : null;
   const reviewOnlyLabel = pr.labels.some((label: any) => label.name === "deliver-review");
   const highRisk =
-    options.riskCommand === undefined
+    !byAgent &&
+    (options.riskCommand === undefined
       ? changed.mustReview
-      : classifyRisk(bare, main, head, config, options.riskCommand).risk !== "low";
-  // A rewound branch is never exempt: whatever it now holds, the findings it may bring back get checked.
-  const required = rewound || highRisk || reviewOnlyLabel || (contentMode && !!latestRound?.actionable);
+      : classifyRisk(bare, main, head, config, options.riskCommand).risk !== "low");
+  // Agent-only mode never grants the low-risk fallback. Unlisted or untrusted declarations need the default review.
+  const required =
+    reviewOnlyLabel ||
+    (byAgent
+      ? agent === null || !Object.hasOwn(agents, agent)
+      : rewound || highRisk || (contentMode && !!latestRound?.actionable));
   const reviewers = selectReview(config, agent, required, policy);
   if (!reviewers.length) return current.unhandled.length ? unhandled(current) : { exempt: agent! };
 

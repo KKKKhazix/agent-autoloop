@@ -26,6 +26,7 @@ export function isGitHubHiccup(error: unknown): boolean {
 export type DeliveryOptions = {
   autoMerge?: boolean;
   toolkit?: string;
+  reviewByAgent?: boolean;
   riskCommand?: string;
   reviewPolicy?: string;
   reviewStatus?: string;
@@ -222,6 +223,7 @@ export function createIO(repo: string, folder: string, options: DeliveryOptions 
       statuses: (sha) => pages(repo, `commits/${sha}/statuses?per_page=100`, options.cacheDir),
       policy,
       reviewerId: () => (reviewer ??= Number(gh(["api", "user", "--jq", ".id"]))),
+      reviewByAgent: options.reviewByAgent,
       riskCommand: options.riskCommand,
       verifyOnly,
       onReview: () => options.report?.("reviewing", pr.head.sha),
