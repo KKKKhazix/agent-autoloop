@@ -579,7 +579,7 @@ function classifyHistory(bare: string, main: string, previousHead: string, head:
     const expectedTree = cleanRebaseTree(bare, currBase, previousHead);
     if (expectedTree) {
       const trees = git(bare, "rev-list", "--format=%T", `${currBase}..${head}`).split("\n");
-      if (trees.includes(expectedTree)) return "rebased" as const;
+      if (trees.includes(expectedTree)) return { rebasedTree: expectedTree };
     }
   }
   return "rewound" as const;
@@ -640,7 +640,7 @@ export async function reviewDelivery(
 
   const history = latestRound ? classifyHistory(bare, main, latestRound.head, head) : "none";
   const rewound = history === "rewound";
-  const rebased = history === "rebased";
+  const rebased = typeof history === "object";
 
   const byAgent = options.reviewByAgent;
   if (byAgent && !policy) throw new Error("--review-by-agent 需要共用审查策略");
@@ -665,7 +665,12 @@ export async function reviewDelivery(
   const required = reviewOnlyLabel || rewound || highRisk || (contentMode && !!latestRound?.actionable);
   const reviewers = sourcePlan ?? selectReview(config, agent, required, policy);
   const since = latestRound && !rebased ? resolveCommit(bare, latestRound.head) : undefined;
-  const sinceDiff = () => (history === "same" ? null : since ? scope(bare, main, head, config, since) : changed);
+  // A rebase alone carries the old patch into the new base. Only differences from that tree can be a fix.
+  const sinceDiff = () => {
+    if (history === "same") return null;
+    if (rebased) return scope(bare, history.rebasedTree, head, config);
+    return since ? scope(bare, main, head, config, since) : changed;
+  };
   if (!reviewers.length) {
     if (current.unhandled.length) return unhandled(current);
     if (byAgent && latestRound?.claimedFixed.length) {
