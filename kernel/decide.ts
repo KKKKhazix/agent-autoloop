@@ -952,7 +952,7 @@ const HANDLERS: Record<string, (draft: Draft, ...args: any[]) => unknown> = {
       put(draft, "deliveries", `${card_id}:${channel}`, { given_up: 0, ...NOT_TRYING });
     }
     if (!givenUp.length) return told;
-    put(draft, "cards", told.card, { text, created_at: draft.at });
+    put(draft, "cards", told.card, { title, text, created_at: draft.at, closed_at: draft.at });
     return { ...told, duplicate: false };
   },
   heartbeat(draft, worker, running) {
