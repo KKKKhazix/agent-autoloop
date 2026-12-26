@@ -11,14 +11,16 @@ const KEPT_HANDLING =
   /^(?:不改|不修改|不采纳|保留|误报|不成立|不适用|无需|维持|设计如此|有意|不做|暂不|已知|代码不改|说明不改|按既有|按现有)/;
 /** Accepting a suggestion is a fix unless there is an explicit decision to keep the code. */
 const FIX_CLAIM =
-  /已(?:经)?(?:将|把|统一|修|改|补|重写|新增|增加|添加|加了|加入|删|移除|调整|替换|更新)|(?:修复|修正|修改|调整|更新|补充|删除|移除)了|修好|改好|^(?:本次|这次|本轮)?(?:换成|改成|改为|改用|补上|新增|调整|替换|移除|删除)/;
+  /已(?:经)?(?:将|把|统一|修|改|补|重写|新增|增加|添加|加了|加入|删|移除|调整|替换|更新)|(?:修复|修正|修改|调整|更新|补充|删除|移除)了|修好|改好/;
 const UNCHANGED =
   /^(?:这次|本轮|本次|当前)?(?:(?:不改|不修改|无需(?:重复|再)?(?:修改|修复?|改动?|变动))(?:代码)?|保留(?:现状|原状|现有行为|原有行为)|维持(?:现状|原状)|暂不处理)$/;
 const RISK = /^接受(?:当前|现有|这个|该|此|上述)?(?:风险|限制|现状|后果)/;
-const PREVIOUS = /^(?:因为|由于)?(?:上轮|上一轮|上次|之前|此前|原先)已/;
-const CURRENT = /[本这该]\s*(?:轮|次|[Pp][Rr]|合并请求|提交)|现在|但|另(?:外)?已|同时已|且已/;
+const ACTION = /^(?:本次|这次|本轮)?(?:换成|改成|改为|改用|补上|新增|调整|替换|移除|删除)/;
+const CONSEQUENCE = /.(?:会|将|可能)(?:影响|造成|导致|破坏|使|让|增加|引入)|.(?:需要|必须|须经)/;
+const PREVIOUS =
+  /^(?:因为|由于)?(?:上轮|上一轮|上次|之前|此前|原先)已(?:经)?(?:修(?:好|复)?|调整|更新|改过?|补齐?|把[^已]+改好)(?:文档|说明|检查|校验|(?:回归)?测试)?$/;
 const SAFEGUARD =
-  /^(?:原有|现有|既有)(?:流程|措施|权限)已(?:经)?(?:调整|更新|修正|(?:添加|增加|新增).*(?:校验|复核|限制))$/;
+  /^(?:原有|现有|既有)(?:流程|措施|权限)已(?:经)?(?:调整|更新|修正|(?:添加|增加|新增)(?:权限|人工)?(?:校验|复核|限制))$/;
 const RECORDED = /^已(?:经)?(?:将|把)(?:风险|原因|理由)(?:写入|记入|记录在)(?:审查|评审)记录$/;
 function keptHandling(text: string) {
   const reply = text.replaceAll("**", "").replaceAll("__", "");
@@ -27,10 +29,10 @@ function keptHandling(text: string) {
   const parts = decision.split(/[，。；,;\n]/).map((p) => p.trim());
   const keep = parts.some((p) => UNCHANGED.test(p));
   if (!keep && !RISK.test(decision)) return false;
-  // Do not erase a whole clause just because it starts with "previous" or "existing".
+  // Only exempt complete descriptions of existing safeguards. A cost of changing is not a change.
   for (const part of parts) {
-    if (!FIX_CLAIM.test(part) || RECORDED.test(part)) continue;
-    if (keep && (SAFEGUARD.test(part) || (PREVIOUS.test(part) && !CURRENT.test(part)))) continue;
+    if (RECORDED.test(part) || (keep && (PREVIOUS.test(part) || SAFEGUARD.test(part)))) continue;
+    if (!FIX_CLAIM.test(part) && (!ACTION.test(part) || CONSEQUENCE.test(part))) continue;
     return false;
   }
   return true;
