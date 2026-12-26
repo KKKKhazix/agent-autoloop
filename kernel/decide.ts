@@ -475,9 +475,6 @@ function retryLater(draft: Draft, run: Row, result: Result) {
   // With every agent in line held, the first one back takes it.
   const holds = rule ? lineupOf(draft.rules, rule.to).map((agent) => limitOf(draft.view, agent, draft.now)) : [];
   const back = limitedUntil && holds.every(Boolean) ? Math.min(...holds.map((hold) => Date.parse(hold!.until))) : 0;
-  const notBefore = handedOn
-    ? draft.now
-    : Math.max(draft.now + Math.min(5 * MINUTE * 2 ** (attempts - 1), 60 * MINUTE), back || limitedUntil);
   const unclaimed = nulls("claim", "claimed_at", "seen_at", "cancel_at");
   const rejected: Rejected[] = [];
   for (const what of ["ask", "resolve", "later", "events"] as const) {
@@ -503,6 +500,10 @@ function retryLater(draft: Draft, run: Row, result: Result) {
   );
   // A manual round queued while this one ran is the owner asking now: merge its event and keep its immediate start.
   const manual = waiting.some((other) => other.manual);
+  const notBefore =
+    manual || handedOn
+      ? draft.now
+      : Math.max(draft.now + Math.min(5 * MINUTE * 2 ** (attempts - 1), 60 * MINUTE), back || limitedUntil);
   const parked = manual
     ? { parked: null }
     : limitedUntil && !handedOn
@@ -512,7 +513,7 @@ function retryLater(draft: Draft, run: Row, result: Result) {
         : {};
   put(draft, "runs", id, {
     state: "queued",
-    not_before: manual ? draft.at : iso(notBefore),
+    not_before: iso(notBefore),
     ...(manual && { manual: 1 }),
     ...parked,
     ...failure,

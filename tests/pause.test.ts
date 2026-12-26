@@ -234,6 +234,19 @@ test("a manual run queued while a round is going goes at once when that round fa
   );
 });
 
+test("the third failure reports the immediate retry requested while the run was busy", () => {
+  clean();
+  heartbeat("w1", [], at(0));
+  ingest("app", { id: "manual-third", type: "feedback.new", subject: "#12" }, at(0));
+  for (const minute of [1, 7, 18]) {
+    const job = claim("w1", at(minute))!;
+    if (minute === 18) execute("runRule", ["意见", "owner", { subject: "#12" }], at(minute));
+    finish(job.run, job.token, { outcome: "failed", error: "网络断了" }, at(minute + 1));
+  }
+  assert.equal(claim("w1", at(19))?.attempt, 4);
+  assert.match(all<{ text: string }>("SELECT text FROM cards")[0].text, /10:19 会自动再试/);
+});
+
 test("a replay hands the rule the very events its pause skipped, each once, after the pause is lifted", () => {
   clean();
   heartbeat("w1", [], at(0));
