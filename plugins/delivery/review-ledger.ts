@@ -16,17 +16,17 @@ function keptHandling(reply: string) {
   // Verification and evidence can describe earlier rounds. Read the decision alone.
   const decision = reply.split(/(?:经)?核实：|不做成检查：|检查：|结构：/, 1)[0];
   // With an explicit no-change decision an earlier safeguard is context, not a new fix.
-  // Strip just its first completion marker, never a second or current-round claim.
+  // A new clause or a current-round qualifier ends that context.
   const unchanged =
     /(?:^|[，。；,;\n]\s*)(?:这次|本轮|本次)?(?:不改|不修改|无需(?:重复|再)?(?:改|修|变动)|保留现状|维持原状)/.test(
       decision,
     );
   const parts = decision.split(/[，。；,;\n]/).map((part) => part.trim());
-  const prior = /^(?:上轮|上一轮|上次|之前|此前|原先|原有|现有|既有)(?:(?!本轮|这次|本次|这轮|现在).)*?已(?:经)?/;
+  const prior = /^(?:上轮|上一轮|上次|之前|此前|原先|原有|现有|既有).*?(?=本轮|这次|本次|这轮|现在|$)/;
   if (parts.some((part) => FIX_CLAIM.test(unchanged ? part.replace(prior, "") : part))) return false;
   // Bare acceptance and accepting a suggestion need evidence even with an unfamiliar verb.
   if (parts[0] === "接受" || decision.startsWith("接受建议"))
-    return unchanged || KEPT_HANDLING.test(decision.replace(/^接受(?:建议)?[。，；,; \n]*/, ""));
+    return KEPT_HANDLING.test(decision.replace(/^接受(?:建议)?[。，；,;\s]*(?:本次|本轮|这次)?/, ""));
   return true;
 }
 
