@@ -1,0 +1,124 @@
+// Failure modes: a directory name forces review of a harmless edit, changes outside the directory go unseen,
+// a missing or broken local classifier grants exemptions, or an exemption bypasses the declared agent or review label.
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync, chmodSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test, type TestContext } from "node:test";
+import { settings } from "../plugins/delivery/project.ts";
+import { reviewDelivery } from "../plugins/delivery/review.ts";
+import { classifyRisk } from "../plugins/delivery/risk.ts";
+
+const config = settings({
+  repo: "example/app",
+  internal: ["docs.md"],
+  review: { points: "README.md", xhigh: ["重要.ts"], agents: { bot: null }, trusted: [1] },
+});
+const posix = { skip: process.platform === "win32" };
+function setup(t: TestContext) {
+  const root = mkdtempSync(join(tmpdir(), "review-risk-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const repo = join(root, "repo");
+  mkdirSync(repo);
+  const git = (...args: string[]) => execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+  git("init", "-q", "-b", "main");
+  const commit = () => {
+    git("add", "-A");
+    git("-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "test");
+    return git("rev-parse", "HEAD");
+  };
+  const file = (name: string, value: string | Buffer) => writeFileSync(join(repo, name), value);
+  file("重要.ts", "  first\nunchanged\nlast\n");
+  file("docs.md", "remove me\n");
+  const main = commit();
+  const command = join(root, "trusted");
+  function install(code: string) {
+    writeFileSync(
+      command,
+      `#!/usr/bin/env node
+const {repo,changes}=JSON.parse(require('node:fs').readFileSync(0,'utf8'));
+const low=()=>console.log(JSON.stringify({risk:"low",reason:"checked"}));
+${code}`,
+      { mode: 0o755 },
+    );
+  }
+  function check(head: string, agent = "bot", riskCommand: string | undefined = command, force = false) {
+    return reviewDelivery(
+      join(repo, ".git"),
+      root,
+      main,
+      { number: 7, head: { sha: head }, body: "", labels: force ? [{ name: "deliver-review" }] : [] },
+      config,
+      {
+        api: async () => assert.fail("verification should not write"),
+        statuses: () => [{ context: "delivery-agent/7", state: "success", description: agent, creator: { id: 1 } }],
+        reviewerId: () => 1,
+        verifyOnly: true,
+        riskCommand: riskCommand === "legacy" ? undefined : riskCommand,
+      },
+    );
+  }
+  return {
+    repo,
+    main,
+    command,
+    commit,
+    file,
+    install,
+    check,
+    classify: (head: string) => classifyRisk(join(repo, ".git"), main, head, config, command),
+  };
+}
+test("route from the final diff with exact old and new files and zero-context line ranges", posix, async (t) => {
+  const { file, commit, check, install, command, classify } = setup(t);
+  install(`const [c] = changes;
+    if(changes.some(f=>f.after?.includes("send()"))) console.log('{"risk":"high","reason":"send"}');
+    else if(repo==="example/app" && c.sensitive && c.path==="重要.ts" && c.before==="  first\\nunchanged\\nlast\\n" && c.after===" first\\nunchanged\\n" &&
+      JSON.stringify(c.hunks)===JSON.stringify([{oldStart:1,oldCount:1,newStart:1,newCount:1},{oldStart:3,oldCount:1,newStart:2,newCount:0}])) low();`);
+  file("重要.ts", " first\nunchanged\n");
+  const simple = commit();
+  assert.deepEqual(await check(simple), { exempt: "bot" });
+  assert.deepEqual(await check(simple, "bot", "legacy"), { changed: true });
+  assert.deepEqual(await check(simple, "other"), { changed: true });
+  assert.deepEqual(await check(simple, "bot", command, true), { changed: true });
+  file("new.ts", "send()");
+  const risky = commit();
+  assert.equal(classify(risky).risk, "high");
+  assert.deepEqual(await check(risky), { changed: true });
+});
+test("agent rules also cover removed prose in content mode, bad responses never exempt", posix, async (t) => {
+  const { repo, commit, check, install } = setup(t);
+  rmSync(join(repo, "docs.md"));
+  const head = commit();
+  install('if(changes[0].after===null && changes[0].before==="remove me\\n")low()');
+  assert.deepEqual(await check(head, "other", "legacy"), { docsOnly: true });
+  assert.deepEqual(await check(head), { exempt: "bot" });
+  assert.deepEqual(await check(head, "other"), { changed: true });
+  for (const command of ["", "relative", join(repo, "missing")])
+    assert.deepEqual(await check(head, "bot", command), { changed: true });
+  for (const code of [
+    "low(); process.exitCode=1",
+    "low();low()",
+    "console.log('bad')",
+    'console.log(\'{\\"risk\\":\\"low\\"}\')',
+  ]) {
+    install(code);
+    assert.deepEqual(await check(head), { changed: true });
+  }
+});
+test("unsupported changes do not disappear from an otherwise low risk diff", posix, (t) => {
+  const { repo, file, commit, install, classify } = setup(t);
+  install("low()");
+  file("new.ts", "ok");
+  const text = commit();
+  assert.equal(classify(text).risk, "low");
+  chmodSync(join(repo, "重要.ts"), 0o755);
+  assert.equal(classify(commit()).risk, "unknown");
+  chmodSync(join(repo, "重要.ts"), 0o644);
+  file("file.png", Buffer.from([0, 1, 2]));
+  assert.equal(classify(commit()).risk, "unknown");
+  rmSync(join(repo, "file.png"));
+  symlinkSync("new.ts", join(repo, "link"));
+  assert.equal(classify(commit()).risk, "unknown");
+});
