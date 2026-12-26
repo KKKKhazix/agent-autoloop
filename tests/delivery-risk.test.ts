@@ -171,6 +171,7 @@ test("agent-only routing requires an explicit trusted exemption, even for unusua
 
 test("agent exemptions retain fix evidence and other agents retain risk rechecks", posix, async (t) => {
   const { root, repo, main, file, commit, command, install } = setup(t);
+  let currentMain = main;
   file("other.ts", "first");
   const first = commit();
   const policy = sharedPolicy({
@@ -189,7 +190,7 @@ test("agent exemptions retain fix evidence and other agents retain risk rechecks
     .replace(/处理：$/m, "处理：已修复");
   const proof = ledger(body).rounds[0].digest;
   const check = (sha: string, description: string, riskCommand?: string) =>
-    reviewDelivery(join(repo, ".git"), root, main, { number: 7, head: { sha }, body, labels: [] }, config, {
+    reviewDelivery(join(repo, ".git"), root, currentMain, { number: 7, head: { sha }, body, labels: [] }, config, {
       api: async () => assert.fail("no writes"),
       reviewerId: () => 42,
       policy,
@@ -214,4 +215,19 @@ test("agent exemptions retain fix evidence and other agents retain risk rechecks
   assert.deepEqual(await check(next, "other", command), []);
   file("重要.ts", "changed");
   assert.deepEqual(await check(commit(), "other"), { changed: true });
+  // Replay only the reviewed change on a newer main, with no fix.
+  const git = (...args: string[]) =>
+    execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args], {
+      cwd: repo,
+      encoding: "utf8",
+    }).trim();
+  git("switch", "-q", "-c", "upstream", main);
+  file("unrelated.ts", "main moved");
+  currentMain = commit();
+  git("switch", "-q", "-c", "topic", first);
+  git("rebase", "-q", currentMain);
+  const replayed = git("rev-parse", "HEAD");
+  for (const agent of ["builder", "other"]) assert.deepEqual(await check(replayed, agent), missing);
+  file("other.ts", "actual fix");
+  assert.deepEqual(await check(commit(), "builder"), { exempt: "builder" });
 });
