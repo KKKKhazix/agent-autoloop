@@ -1398,3 +1398,49 @@ test("check and release wait for a replacement after a long unassigned cancellat
   assert.equal((await waitLive("merged", config, io))?.phase, "live");
   assert.equal(await fullCheck("merged", config, io), "passed");
 });
+
+test("an independent required check gates both ordinary and administrator merges on the latest result", async () => {
+  const required = "notes / notes";
+  assert.throws(() => settings({ ...config, check: { required: "  " } }));
+  const success = {
+    id: 8,
+    started_at: "2026-01-02T00:00:00Z",
+    name: required,
+    head_sha: "head",
+    status: "completed",
+    conclusion: "success",
+    app: { slug: "github-actions" },
+  };
+  for (const admin of [true, false]) {
+    const { io, state } = fixture();
+    const api = io.api;
+    io.descriptionSince = async () => Date.parse("2026-01-01T00:00:00Z");
+    const cfg = { ...config, check: { ...config.check, required }, admin_merge: admin ? ["owner"] : [] };
+    let latest: any = { ...success, id: 9, conclusion: "failure" };
+    io.api = async (path, ...args) => {
+      if (path.startsWith("contents/ops/delivery.json"))
+        return { content: Buffer.from(JSON.stringify(cfg)).toString("base64") };
+      if (path.startsWith("commits/head/check-runs?")) {
+        assert.match(path, /check_name=notes%20%2F%20notes/);
+        return { check_runs: [success, latest] };
+      }
+      return api(path, ...args);
+    };
+    io.withMergeLock = async (fn) => fn();
+    await assert.rejects(deliver(config.repo, 1, io), /notes \/ notes/);
+    assert.equal(state.merges, 0);
+    assert.ok(!state.writes.some((p: string) => p.includes("rerun")));
+    let waits = 0;
+    latest = { ...success, id: 10, started_at: "2025-12-30T00:00:00Z" };
+    await assert.rejects(deliver(config.repo, 1, io), /still waiting/);
+    assert.equal(state.merges, 0);
+    latest = { ...success, id: 10, status: "queued", conclusion: null };
+    io.wait = async () => {
+      assert.equal(++waits, 1);
+      latest = { ...success, id: 10 };
+    };
+    await deliver(config.repo, 1, io);
+    assert.equal(waits, 1);
+    assert.equal(state.merges, 1);
+  }
+});

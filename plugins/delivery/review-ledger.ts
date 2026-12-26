@@ -6,40 +6,12 @@ const ROUND = /^第 (\d+) 轮(复核)?（([^）\n]+)，([a-z]+(?: \+ [a-z]+)*)�
 const ITEM = /^(\d+)\. /;
 const isRoundLine = (line: string) => /^第 \d+ 轮(?:复核)?（/.test(line);
 const isLowHeader = (line: string) => /^(?:低风险|建议)（/.test(line);
-/** How a 处理 reply opens when the code stays as it is. */
-const KEPT_HANDLING =
-  /^(?:不改|不修改|不采纳|保留|误报|不成立|不适用|无需|维持|设计如此|有意|不做|暂不|已知|代码不改|说明不改|按既有|按现有)/;
-/** Accepting a suggestion is a fix unless there is an explicit decision to keep the code. */
-const FIX_CLAIM =
-  /已(?:经)?(?:将|把|统一|修|改|补|重写|新增|增加|添加|加了|加入|删|移除|调整|替换|更新)|(?:修复|修正|修改|调整|更新|补充|删除|移除|换成|改成|改用|补上|新增|替换|添加|增加)了|修好|改好/;
-const UNCHANGED =
-  /^(?:这次|本轮|本次|当前)?(?:(?:不改|不修改|无需(?:重复|再)?(?:修改|修复?|改动?|变动))(?:代码)?|保留(?:现状|原状|现有行为|原有行为)|维持(?:现状|原状)|暂不处理)$/;
-const RISK = /^接受(?:当前|现有|这个|该|此|上述)?(?:风险|限制|现状|后果)/;
-const ACTION = /^(?:本次|这次|本轮)?(?:换成|改成|改为|改用|补上|新增|调整|替换|移除|删除)/;
-const CONSEQUENCE = /.(?:会|将|可能)(?:影响|造成|导致|破坏|使|让|增加|引入)|.(?:需要|必须|须经)/;
-const PREVIOUS =
-  /^(?:因为|由于)?(?:上轮|上一轮|上次|之前|此前|原先)已(?:经)?(?:修|调整|更新|改|补|添加|增加|新增|删除|移除|把)[^已]*$/;
-const SAFEGUARD =
-  /^(?:原有|现有|既有)(?:流程|措施|权限)已(?:经)?(?:调整|更新|修正|(?:添加|增加|新增)[^已]*(?:校验|复核|限制))$/;
-const RECORDED = /^已(?:经)?(?:将|把)(?:风险|原因|理由)(?:写入|记入|记录在)(?:审查|评审)记录$/;
-function keptHandling(text: string) {
-  const reply = text.replaceAll("**", "").replaceAll("__", "");
-  if (!reply.startsWith("接受")) return KEPT_HANDLING.test(reply);
-  const decision = reply.split(/(?:经)?核实：|不做成检查：|(?:新增)?检查：|结构：/, 1)[0];
-  const parts = decision
-    .split(
-      /[，。；,;\n]|(?:但|并且?|同时|另(?:外)?|且|又)(?:在)?(?=[已本这该换改补新调替移删修更加])|(?=[本这该]\s*(?:轮|次|[Pp][Rr]|合并请求|提交))/,
-    )
-    .map((p) => p.trim());
-  const keep = parts.some((p) => UNCHANGED.test(p));
-  if (!keep && !RISK.test(decision)) return false;
-  // Only exempt complete descriptions of existing safeguards. A cost of changing is not a change.
-  for (const part of parts) {
-    if (RECORDED.test(part) || (keep && (PREVIOUS.test(part) || SAFEGUARD.test(part)))) continue;
-    if (!FIX_CLAIM.test(part) && (!ACTION.test(part) || CONSEQUENCE.test(part))) continue;
-    return false;
-  }
-  return true;
+const CHOICES = "已修改 / 不采纳 / 误报";
+function decision(reply: string, structured: boolean) {
+  const choice = /^(已修改|不采纳|误报)[\s，,:：]+(?=[^\s，,:：/])[\s\S]*[\p{L}\p{N}]/u.exec(reply)?.[1];
+  if (choice || !reply || structured) return choice;
+  // Preserve prior signed rounds. Ambiguous legacy replies still require a pushed fix.
+  return /^不改(?:[，,:：]|\s)/.test(reply) ? "不采纳" : "已修改";
 }
 
 function section(body: string) {
@@ -79,10 +51,12 @@ export function ledger(description: string | null | undefined) {
   const match = section(body);
   const record = match?.[1] ?? "";
   const matches = [...record.matchAll(ROUND)];
+  const waiting = new Map<number, boolean>();
   const rounds = matches.map(([, number, recheck, signature, effort, head], index) => {
     const text = record.slice(matches[index].index, matches[index + 1]?.index).trim();
     const prefix = record.slice(0, matches[index + 1]?.index);
     const handlings = new Map<number, string>();
+    const duplicates = new Set<number>();
     const titles = new Map<number, string>();
     let itemNum: number | undefined;
     let inReply = false;
@@ -99,6 +73,7 @@ export function ledger(description: string | null | undefined) {
       } else if (itemNum !== undefined) {
         const h = /^ +处理：(.*)$/.exec(line);
         if (h) {
+          if (inReply) duplicates.add(itemNum);
           inReply = true;
           handlings.set(itemNum, h[1].trim());
         } else if (inReply && line.trim()) {
@@ -106,9 +81,13 @@ export function ledger(description: string | null | undefined) {
         }
       }
     }
-    const claimedFixed = [...handlings]
-      .filter(([, reply]) => reply.length > 0 && !keptHandling(reply))
-      .map(([num]) => num);
+    const structured = text.split(/\n\d+\. /, 1)[0].includes(CHOICES);
+    const claimedFixed: number[] = [];
+    for (const [number, reply] of handlings) {
+      const answer = duplicates.has(number) ? undefined : decision(reply, structured);
+      waiting.set(number, !answer);
+      if (answer === "已修改") claimedFixed.push(number);
+    }
     return {
       number: Number(number),
       kind: (recheck ? "recheck" : "review") as "review" | "recheck",
@@ -118,7 +97,6 @@ export function ledger(description: string | null | undefined) {
       text,
       // High and medium findings are numbered and require the lead agent's decision; low findings are bulleted only.
       actionable: handlings.size,
-      // Items whose 处理： claims a code fix rather than an explicit 不改/保留/误报 decision.
       claimedFixed,
       // Each numbered item's heading line, as the record shows it: "**[中] path:line and the problem**".
       titles,
@@ -130,28 +108,6 @@ export function ledger(description: string | null | undefined) {
         .digest("hex"),
     };
   });
-  const waiting = new Map<number, boolean>();
-  let current: number | undefined;
-  let readingHandling = false;
-  for (const line of record.split("\n")) {
-    const item = ITEM.exec(line);
-    if (item) {
-      current = Number(item[1]);
-      waiting.set(current, true);
-      readingHandling = false;
-    } else if (isRoundLine(line) || isLowHeader(line)) {
-      current = undefined;
-      readingHandling = false;
-    } else if (current !== undefined) {
-      const handled = /^ +处理：(.*)$/.exec(line);
-      if (handled) {
-        readingHandling = true;
-        if (handled[1].trim()) waiting.set(current, false);
-      } else if (readingHandling && line.trim()) {
-        waiting.set(current, false);
-      }
-    }
-  }
   return {
     body,
     record: record.trim(),
@@ -173,10 +129,8 @@ export const recheckDone = (current: ReturnType<typeof ledger>) =>
   current.rounds.some((round) => round.kind === "recheck") ||
   (current.rounds.length >= 2 && current.rounds.slice(-2).every((round) => round.actionable > 0));
 
-const LEAD_DECIDES =
-  "审查器只列风险清单、不作通过或拒绝裁决：请负责人逐条核实高、中风险条目，在每条下方写明修法或不改理由后再交付。";
-const RECHECK_DONE =
-  "复核清单已出，不再进行下一轮审查：请负责人逐条核实，修好或在每条下方写明不改理由后重交即可进入检查与合并。";
+const LEAD_DECIDES = "审查器只列清单。请负责人逐条核实高、中风险条目。";
+const RECHECK_DONE = "复核清单已出，不再进行下一轮审查。";
 
 const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 
@@ -197,7 +151,11 @@ export function renderRound(
   const actionable = [...high, ...medium];
   return [
     `${header}高风险 ${high.length} 条，中风险 ${medium.length} 条，低风险 ${low.length} 条。`,
-    ...(actionable.length ? [`\n${options.recheck ? RECHECK_DONE : LEAD_DECIDES}`] : []),
+    ...(actionable.length
+      ? [
+          `\n${options.recheck ? RECHECK_DONE : LEAD_DECIDES}处理栏请选择「${CHOICES}」之一，空格后写明改动或理由。承诺修改须推送修复提交。`,
+        ]
+      : []),
     ...actionable.map(({ level, title, how, text }, index) => {
       const tag = level === "high" ? "高" : "中";
       const body = `怎么发生：${how}\n${text}`

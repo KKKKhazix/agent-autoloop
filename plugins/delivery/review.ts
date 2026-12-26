@@ -530,7 +530,7 @@ async function writeProof(options: ReviewOptions, number: number, round: Round, 
 function unhandled(current: ReturnType<typeof ledger>): Reviewed {
   if (!current.unhandled.length) return [];
   return {
-    blocked: `审查清单第 ${current.unhandled.join("、")} 条还没有写处理决定。请在合并请求说明里这一条的“处理：”后写明修法或不改理由，再交付。`,
+    blocked: `审查清单第 ${current.unhandled.join("、")} 条还没有写处理决定。请在每条“处理：”后填写“已修改”“不采纳”或“误报”，再用空格分隔改动说明或理由。`,
   };
 }
 
@@ -593,7 +593,7 @@ export function findingPath(title: string) {
 }
 
 function missingFix(latestRound: Round, config: Settings, diff: ReturnType<typeof scope> | null) {
-  // If the lead claimed a fix in 处理： (rather than an explicit 不改/保留/误报 decision) without pushing a new
+  // If the lead claimed a fix in 处理： without pushing a new
   // code commit since the reviewed head, refuse so a forgotten `git push` cannot slip past as "already fixed".
   // A finding on one of the project's internal documents is answered by taking the text out, so for a round
   // whose claimed fixes all name such a document any push counts; a finding on anything else still needs code.
@@ -607,7 +607,7 @@ function missingFix(latestRound: Round, config: Settings, diff: ReturnType<typeo
     return {
       blocked:
         `${items} 写了修复说明，但分支相对上一轮审查（${latestRound.head.slice(0, 7)}）还没有新的${onProse ? "" : "代码"}提交。` +
-        `请先推送修复提交后再交付；如果决定不改，请把对应“处理：”明确写为“不改，原因……”。`,
+        `请先推送修复提交。决定不改时请填写“不采纳 理由”或“误报 理由”。`,
     };
   }
 }
@@ -653,12 +653,12 @@ export async function reviewDelivery(
   const agents = policy?.agents ?? config.review.agents;
   const agent = Object.keys(agents).length ? declaredAgent(bare, main, head, pr.number, trusted, statuses) : null;
   const reviewOnlyLabel = pr.labels.some((label: any) => label.name === "deliver-review");
-  // An agent-only exemption is independent of the diff. For everyone else risk still governs rechecks.
+  // Agent-only plans never invoke a classifier or ask for automatic fix rechecks, even with older CLI flags.
   const sourcePlan = byAgent
     ? selectReview(config, agent, reviewOnlyLabel || agent === null || !Object.hasOwn(agents, agent), policy)
     : undefined;
   const highRisk =
-    sourcePlan?.length !== 0 &&
+    !byAgent &&
     (options.riskCommand === undefined
       ? changed.mustReview
       : classifyRisk(bare, main, head, config, options.riskCommand).risk !== "low");

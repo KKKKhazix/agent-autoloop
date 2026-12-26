@@ -2,7 +2,7 @@
 // a missing or broken local classifier grants exemptions, or an exemption bypasses the declared agent or review label.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync, symlinkSync, chmodSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, type TestContext } from "node:test";
@@ -169,7 +169,7 @@ test("agent-only routing requires an explicit trusted exemption, even for unusua
   }
 });
 
-test("agent exemptions retain fix evidence and other agents retain risk rechecks", posix, async (t) => {
+test("agent routing verifies fixes but never runs risk classifiers or automatic fix rechecks", posix, async (t) => {
   const { root, repo, main, file, commit, command, install } = setup(t);
   let currentMain = main;
   file("other.ts", "first");
@@ -187,7 +187,7 @@ test("agent exemptions retain fix evidence and other agents retain risk rechecks
         { level: "medium", title: "other.ts:1 内容错误", how: "读取", text: "结果不符" },
       ]),
     )
-    .replace(/处理：$/m, "处理：已修复");
+    .replace(/处理：$/m, "处理：已修改 修复内容错误");
   const proof = ledger(body).rounds[0].digest;
   const check = (sha: string, description: string, riskCommand?: string) =>
     reviewDelivery(join(repo, ".git"), root, currentMain, { number: 7, head: { sha }, body, labels: [] }, config, {
@@ -208,13 +208,17 @@ test("agent exemptions retain fix evidence and other agents retain risk rechecks
   assert.ok("blocked" in missing && /还没有新的代码提交/.test(missing.blocked));
   file("other.ts", "second");
   const next = commit();
-  install('console.log(JSON.stringify({risk:"high",reason:"guard"}))');
+  const called = join(root, "called");
+  install(
+    `require("node:fs").writeFileSync(${JSON.stringify(called)}, "unexpected"); console.log(JSON.stringify({risk:"high",reason:"guard"}))`,
+  );
   assert.deepEqual(await check(next, "builder", command), { exempt: "builder" });
-  assert.deepEqual(await check(next, "other", command), { changed: true });
+  assert.deepEqual(await check(next, "other", command), []);
+  assert.equal(existsSync(called), false);
   install("low()");
   assert.deepEqual(await check(next, "other", command), []);
   file("重要.ts", "changed");
-  assert.deepEqual(await check(commit(), "other"), { changed: true });
+  assert.deepEqual(await check(commit(), "other"), []);
   // Replay only the reviewed change on a newer main, with no fix.
   const git = (...args: string[]) =>
     execFileSync("git", ["-c", "user.name=test", "-c", "user.email=test@example.invalid", ...args], {

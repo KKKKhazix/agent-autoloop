@@ -1,14 +1,13 @@
 // Failure modes: a shared plan drops a repeated reviewer, a policy change reuses the old review, a retry rereviews an
 // unanswered commit, a forged description grants a review, an expanded high-risk path reuses a low-risk review, a
-// low-risk finding holds the change back or needs a 处理 line, a non-veto 不改 decision on the same commit is forced
+// low-risk finding holds the change back or needs a 处理 line, a non-veto 不采纳 decision on the same commit is forced
 // into a dummy commit or second round, an ordinary path triggers an unneeded second review, a high-risk fix recheck
 // starts a cold session instead of resuming the first round's session or leaks low-risk noise, a clean rebase onto
 // newer main triggers a third round while a genuine rewind escapes re-review, a reviewer renamed by policy reviews the
 // whole branch again, a final heading without a newline swallows the first review round, or a pushed fix that only
 // takes text out of an internal document is refused as never pushed when the finding was on that document, or lets a
 // finding on code through as fixed, or rejects a prose finding whose internal-document path contains spaces, or
-// reads the prose after a document's name as part of its path, or takes 处理 that opens with 接受 but says it was fixed
-// (接受建议，已修复) for a decision to keep the code, so the change goes through without the fix pushed.
+// reads the prose after a document's name as part of its path, or infers a decision from ambiguous prose.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -98,8 +97,8 @@ test("multi-line 处理 replies and whitespace tweaks keep the review proof vali
   const originalDigest = ledger(original).rounds[0].digest;
   const multilineReply = original
     .replace("## Codex 审查", "## Codex 审查   ")
-    .replace("   处理：", "  处理：已修复鉴权检查。\n    - 检查：新增 guard-auth 测试\n    - 核实：本地通过")
-    .replace(/   处理：$/m, "   处理：不改，已确认移动端无该入口");
+    .replace("   处理：", "  处理：已修改 补充鉴权检查。\n    - 检查：新增 guard-auth 测试\n    - 核实：本地通过")
+    .replace(/   处理：$/m, "   处理：不采纳，已确认移动端无该入口");
   const parsed = ledger(multilineReply);
   assert.equal(parsed.rounds.length, 1);
   assert.equal(parsed.rounds[0].actionable, 2);
@@ -209,8 +208,10 @@ console.log(JSON.stringify({findings}));
     assert.match(((await run()) as { blocked: string }).blocked, /第 1、2 条还没有写处理决定/);
     assert.equal(rounds().length, 1);
 
-    // Non-veto: answering both items with 不改 on the SAME commit lets delivery proceed directly without a dummy commit.
-    pr.body = pr.body.replace(/处理：$/m, "处理：不改，已核实为既定行为").replace(/处理：$/m, "处理：不改，已有刷新");
+    // Non-veto: answering both items with 不采纳 on the SAME commit lets delivery proceed directly without a dummy commit.
+    pr.body = pr.body
+      .replace(/处理：$/m, "处理：不采纳，已核实为既定行为")
+      .replace(/处理：$/m, "处理：不采纳，已有刷新");
     assert.deepEqual(await run(true), []);
     assert.deepEqual(await run(), []);
     assert.equal(rounds().length, 1);
@@ -225,7 +226,7 @@ console.log(JSON.stringify({findings}));
   }
 });
 
-test("high-risk paths run one same-session lightweight recheck on code fixes, ignore 不改 without code changes, and survive a forward rebase onto main", async () => {
+test("high-risk paths run one same-session lightweight recheck on code fixes, ignore 不采纳 without code changes, and survive a forward rebase onto main", async () => {
   const root = mkdtempSync(join(tmpdir(), "agent-autoloop-highrisk-"));
   try {
     const repo = join(root, "repo");
@@ -313,7 +314,7 @@ console.log(JSON.stringify({findings}));
 
     // Claiming a code fix without pushing a new code commit is blocked (prevents forgotten git push).
     const afterRound1 = pr.body;
-    pr.body = afterRound1.replace(/处理：$/m, "处理：已修复越权校验");
+    pr.body = afterRound1.replace(/处理：$/m, "处理：已修改 补上越权校验");
     const unpushed = await run();
     assert.ok(!Array.isArray(unpushed) && "blocked" in unpushed);
     assert.match(unpushed.blocked, /第 1 条.*还没有新的代码提交/);
@@ -331,8 +332,8 @@ console.log(JSON.stringify({findings}));
     git("reset", "-q", "--hard", beforeDocsPush);
     pr.head.sha = beforeDocsPush;
 
-    // Answering 不改 with no new code commit passes immediately (no veto, no Round 2).
-    pr.body = afterRound1.replace(/处理：$/m, "处理：不改，已确认内部接口");
+    // Answering 不采纳 with no new code commit passes immediately (no veto, no Round 2).
+    pr.body = afterRound1.replace(/处理：$/m, "处理：不采纳，已确认内部接口");
     assert.deepEqual(await run(true), []);
     assert.deepEqual(await run(), []);
     assert.equal(rounds().length, 1);
@@ -355,7 +356,7 @@ console.log(JSON.stringify({findings}));
 
     // Genuine rewind to an earlier commit before Round 2 still forces a full re-review.
     const secondHead = pr.head.sha;
-    pr.body = pr.body.replace(/处理：$/m, "处理：已修");
+    pr.body = pr.body.replace(/处理：$/m, "处理：已修改 更正校验");
     pr.head.sha = execFileSync("git", ["rev-parse", `${secondHead}~1`], { cwd: repo, encoding: "utf8" }).trim();
     assert.deepEqual(await run(true), { changed: true });
     pr.head.sha = currentMain;
@@ -440,7 +441,7 @@ console.log(JSON.stringify({findings:/^\\+.*how the change went/m.test(diff)?[{l
         reviewerId: () => 1,
       });
     assert.equal(((await run()) as unknown[]).length, 1);
-    pr.body = pr.body.replace(/处理：$/m, "处理：已删掉这段");
+    pr.body = pr.body.replace(/处理：$/m, "处理：已修改 删掉这段");
     const unpushed = await run();
     assert.ok(!Array.isArray(unpushed) && "blocked" in unpushed);
     assert.match(unpushed.blocked, /第 1 条.*还没有新的提交/);
@@ -528,7 +529,7 @@ console.log(JSON.stringify({findings}));
     assert.doesNotMatch(rounds()[1].diff, /first/);
     assert.doesNotMatch(rounds()[1].prompt, /轻量复核/);
     // A new reviewer reviews the whole branch afresh, and still includes the finding the last round left.
-    pr.body = pr.body.replace("处理：", "处理：改了");
+    pr.body = pr.body.replace("处理：", "处理：已修改 新增校验");
     pr.head.sha = commit("third.txt", "third\n");
     const another = { ...config, review: { ...config.review, command: [...config.review.command!, "another"] } };
     assert.deepEqual(await run(true, another), { changed: true });
@@ -569,151 +570,39 @@ test("a round keeps its credit when the same model reviewed at the same depth, w
   assert.ok(!reviewCovers(recorded, [command], ["high"]));
 });
 
-test("接受 needs a fix unless the decision explicitly accepts risk or keeps the code", () => {
+test("only a single explicit decision and its reason can clear a finding", () => {
   const base = ledger("");
   const body = base.append(
     renderRound(base, "codex/m", ["high"], "a".repeat(40), [
       { level: "medium", title: "cli/main.ts:1 提示", how: "查看状态", text: "显示不准确" },
     ]),
   );
-  const claimed = (reply: string) => ledger(body.replace(/处理：$/m, `处理：${reply}`)).rounds[0].claimedFixed;
+  const parse = (reply: string) => ledger(body.replace(/处理：$/m, `处理：${reply}`));
   for (const reply of [
-    "已修复提示",
-    "接受建议，不改接口，原有逻辑已改为统一校验",
-    "接受建议，不改接口，原有校验已移除",
-    "接受风险，不改业务，现有文档已更新",
-    "接受风险，不改，上一轮已补测试，但本轮已移除旧校验",
-    "接受建议，上一轮已补测试，现有入口已移除，不改文档",
-    "接受建议，本轮不改接口，换成统一解析",
-    "接受，不改命令，调整错误提示",
-    "接受建议，不修改命令，本次换成统一解析",
-    "接受建议，保留接口，换成统一解析",
-    "接受建议，上一轮已修测试，本轮不改接口，换成统一解析",
-    "接受建议，本轮不改代码，现有文档已更新",
-    "接受建议，原有说明已修正，无需修改代码",
-    "接受风险，既有配置已替换，本轮不改代码",
-    "接受风险，不改，现有测试已移除",
-    "接受建议，现有接口已删除，上一轮已修复，本轮不改代码",
-    "接受风险，上一轮已补校验，本轮不改代码，现有模板已调整",
-    "接受建议，本轮不改代码，现有检查脚本已更新",
-    "接受，不改代码，原有校验已删除",
-    "接受风险，不改代码，原有流程文档已更新",
-    "接受风险，不改，现有保护已经移除",
-    "接受，上一轮已修，本轮不改代码，原有权限已替换",
-    "接受建议，上一轮已发现的问题已修复，本轮不改代码",
-    "接受建议，现有流程已增加日志并在本轮新增权限校验，本轮不改代码",
-    "接受意见，本轮不改，上一轮已修复的问题已补测试",
-    "接受风险，不改，新增会话入口",
-    "接受风险，已删除旧入口会影响兼容性，本轮不改",
-    "接受风险，本轮新增了需要管理员审批的操作提示，本轮不改代码",
-    "接受风险，替换了会导致重复提交的示例配置，本轮不改代码",
-    "接受建议，上一轮已修复超时但又修改了文档，本轮不改",
-    "接受风险，现有流程已增加日志并新增权限校验，本轮不改代码",
-    "接受风险，上一轮遗漏的回归测试已补齐，无需修改代码",
-    "接受风险，之前出错的入口已修正，本轮不改代码",
-    "接受风险，此前少掉的断言已添加，本轮不改代码",
-    "接受意见，修复了重复提交问题",
-    "接受该建议，修正了金额计算",
-    "接受风险，无需修改代码，现有检查已补上超时场景",
-    "接受风险，现有流程已补上校验，本轮不改代码",
-    "接受，现有校验已补测试，不改代码",
-    "接受建议，原有措施已调整为新的重试策略，不改代码",
-    "接受风险，本轮不改代码，现有检查已更新",
-    "接受风险，不改，上一轮已修但这次已更新文档",
-    "接受风险，不改，上一轮已修，已补测试",
-    "接受建议，本轮不改代码，换成新的文案",
-    "接受风险，修复了提示，代码不改",
-    "接受建议，换成统一解析，无需修改代码以外的文档",
-    "接受，换成统一解析，不改命令",
-    "接受风险，现有流程已改好但本轮已补文档，本次不改业务",
-    "接受风险，不改业务逻辑，上一轮已补测试但本 PR 已更新文档",
-    "接受建议，上一轮已经修好，本次换成统一解析，不改文档",
-    "接受风险，本轮不改数据，上一轮已经修好且本次已更新文档",
-    "接受，已将校验移到入口",
-    "接受，已统一两个入口的处理逻辑",
-    "接受，调整错误提示",
-    "接受风险，不改，原有流程已添加校验，但本轮已更新文档",
-    "接受风险，不改，上一轮已补测试。本轮已将校验移到入口",
-    "接受风险，现有入口已改为统一校验",
-    "接受风险，已统一两个入口的处理逻辑",
-    "接受风险，现有配置本轮已更新，无需修改代码",
-    "接受建议，已修复提示",
-    "接受这个限制，已修复提示",
-    "接受建议，已经改好了",
-    "接受建议，已新增越权校验",
-    "接受建议，已重写解析逻辑",
-    "接受建议，已更新工作流配置，无需修改代码",
-    "接受风险，已修改文档，无需修改代码",
-    "接受这个限制，现有入口已改为统一校验",
-    "接受风险，原有入口已删除",
-    "接受建议，已在接单程序中增加退出码检查",
-    "接受建议，已加入回归测试",
-    "接受建议，换成统一解析",
-    "接受建议，已添加校验",
-    "接受建议，现已增加越权校验",
-    "接受建议，已删除重复提交入口",
-    "接受建议，\n已修复提示",
-  ])
-    assert.deepEqual(claimed(reply), [1], reply);
-  for (const reply of [
-    "不改，保留原文",
-    "接受，上一轮已修复，本轮不改",
-    "接受建议，现有检查已经覆盖，本次不改",
-    "接受风险，本轮不改，因为上轮已补校验",
-    "接受风险，已将原因写入审查记录，本次不改代码",
-    "接受建议，上次已调整。\n这次不改",
-    "接受，上一轮已修复，本轮无需重复修改",
-    "接受风险，上一轮已补校验，本轮无需再改",
-    "接受风险，上一轮已补校验，无需改",
-    "接受风险，上一轮已补校验，无需重复改",
-    "接受风险，上一轮已补校验，本轮不改代码",
-    "接受建议，上一轮已修，当前无需再改",
-    "接受，上一轮已修，本次不修改代码",
-    "接受风险，本轮不改代码，上一轮已更新文档",
-    "接受建议，上一轮已改过说明，本轮不改代码",
-    "接受，现有校验覆盖了该场景，本轮不改",
-    "接受建议，现有校验覆盖了该场景，本轮不改",
-    "接受，保留现有行为，原因是需要兼容旧版接单程序",
-    "接受，暂不处理，已有人工复核",
-    "接受风险，上轮已补齐回归测试，本轮不改",
-    "接受风险，本轮不改，因为此前已修复",
-    "接受风险，既有保护有效，保留原状",
-    "接受风险，本轮不改，上一轮已把权限校验改好",
-    "接受风险，本轮不改，删除旧入口会影响兼容性",
-    "接受风险，调整权限需要管理员审批，本轮不改",
-    "接受风险，移除服务将导致历史任务丢失，本次不改",
-    "接受建议，保留现状，新增接口会破坏兼容性",
-    "接受建议，上一轮已修复重复提交问题，本轮不改",
-    "接受风险，现有流程已添加超时校验，本轮不改",
-    "接受风险，现有流程已添加并发校验，本轮不改",
-    "接受风险，上次已补齐脚本的回归测试，本次不改",
-    "接受风险，本轮不改，上一轮已经修好",
-    "接受建议，本轮不改，现有流程已添加校验",
-    "接受建议，上一轮已经修好，本轮不改",
-    "接受，上一轮已经修好，本轮不改",
-    "接受风险，不改，上一轮已补回归测试，本轮无需重复修改",
-    "接受风险，不改，现有流程已添加权限校验",
-    "接受风险，现有流程已更新，无需修改代码",
-    "接受风险，原有措施已新增限制，本次不改",
-    "接受，不改，既有流程已调整",
-    "接受风险，本轮不改，现有权限已经修正。核实：原有保护有效",
-    "接受风险，不改",
-    "接受当前风险，不改",
-    "接受风险，不改，现有凭据已加密存储",
-    "接受风险，原有内容已加密",
-    "接受风险，本次不改。核实：上一轮已补回归测试",
-    "接受风险，现有流程已经增加人工复核，无需修改代码",
-    "接受风险，现有流程已经增加人工复核，无需修改代码\n   经核实：现有流程有效",
+    "",
+    "不改，已核实",
+    "接受建议，已修改提示",
     "接受风险",
-    "接受，保留现状",
-    "不改，上游已修复",
-    "误报，无需修复",
-    "无需修复，入口已下线",
-    "不改，已确认移动端无该入口",
-    "暂不处理，不用修复",
-    "已知限制，不改",
-  ])
-    assert.deepEqual(claimed(reply), [], reply);
+    "已修改",
+    "已修改提示",
+    "误报，",
+    "误报 。",
+    "已修改 / 不采纳 / 误报",
+    "不采纳：  ",
+    "已修改 新提示\n   处理：误报 依据",
+  ]) {
+    assert.deepEqual(parse(reply).unhandled, [1], reply);
+  }
+  for (const reply of ["不采纳 保持现有约定", "误报：已有测试覆盖", "不采纳，上轮已修改，保留当前行为"]) {
+    assert.deepEqual(parse(reply).unhandled, [], reply);
+    assert.deepEqual(parse(reply).rounds[0].claimedFixed, [], reply);
+  }
+  assert.deepEqual(parse("已修改：补齐检查，其他地方不改").rounds[0].claimedFixed, [1]);
+  const original = body.replace(/^审查器.*$/m, "负责人填写处理决定。");
+  const legacy = (reply: string) => ledger(original.replace(/处理：$/m, `处理：${reply}`));
+  assert.deepEqual(legacy("不改，已核实").unhandled, []);
+  assert.deepEqual(legacy("不改，已核实").rounds[0].claimedFixed, []);
+  assert.deepEqual(legacy("已修复校验").rounds[0].claimedFixed, [1]);
 });
 
 test("a finding written over several lines stays one finding inside the review record", () => {
@@ -820,7 +709,7 @@ console.log(JSON.stringify({ findings: [{ level: '高', title: '越权', how: '�
         trusted: [1],
       },
     });
-    pr.body = pr.body.replace(/处理：$/m, "处理：已修");
+    pr.body = pr.body.replace(/处理：$/m, "处理：已修改 更正校验");
     pr.head.sha = commit("auth/a.ts", "v2\n");
     await run(upgradedCfg);
     assert.equal(rounds()[1].resume, null);

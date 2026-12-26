@@ -240,6 +240,18 @@ export function createIO(repo: string, folder: string, options: DeliveryOptions 
     api,
     review,
     verifyReview,
+    async descriptionSince(number) {
+      const [owner, name] = repo.split("/");
+      const result = JSON.parse(
+        gh(["api", "graphql", "--input", "-"], {
+          query:
+            "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){createdAt lastEditedAt}}}",
+          variables: { owner, name, number },
+        }),
+      );
+      const pr = result.data.repository.pullRequest;
+      return Date.parse(pr.lastEditedAt ?? pr.createdAt);
+    },
     cleanupReview: (number) => cleanupReviewSession(repo, number, sessionDir),
     reviewStatus: options.reviewStatus,
     report: options.report,
