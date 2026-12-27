@@ -60,17 +60,41 @@ function explain(where: string, body: any, failure: Error | undefined, printed: 
 /** One card, as it looks now: the options while it's open, what became of it after. */
 export function render(card: Card) {
   const outcome = outcomeOf(card);
-  // Each option is a block across the card, its words wrapping: buttons in a row, one line high, cut long options off.
+  const recommended = card.recommend ?? (card.options.length === 2 ? 0 : null);
   const option = (label: string, index: number) => ({
     tag: "interactive_container",
     width: "fill",
     has_border: true,
-    border_color: index === card.recommend ? "blue" : "grey",
+    border_color: index === recommended ? "blue" : "grey",
     corner_radius: "8px",
     padding: "8px 12px 8px 12px",
     behaviors: [{ type: "callback", value: { card: card.id, choice: index } }],
     elements: [{ tag: "div", text: { tag: "plain_text", content: label } }],
   });
+  const button = (label: string, index: number) => ({
+    tag: "button",
+    width: "fill",
+    type: index === recommended ? "primary" : "default",
+    text: { tag: "plain_text", content: label },
+    behaviors: [{ type: "callback", value: { card: card.id, choice: index } }],
+  });
+  // Two choices share one row: cancel/negative on the left, confirm/recommended on the right.
+  const choices =
+    card.options.length === 2
+      ? [
+          {
+            tag: "column_set",
+            horizontal_spacing: "8px",
+            columns: (recommended === 1 ? [0, 1] : [1, 0]).map((index) => ({
+              tag: "column",
+              width: "weighted",
+              weight: 1,
+              vertical_align: "center",
+              elements: [button(card.options[index], index)],
+            })),
+          },
+        ]
+      : card.options.map(option);
   const afterwards = outcome ? [{ tag: "markdown", content: `**${outcome}**` }] : [];
   const noteSaid =
     card.kind === "notice" && card.answer
@@ -78,55 +102,51 @@ export function render(card: Card) {
       : [];
   const notice = card.kind === "notice";
   // Both forms submit `note`; an ask uses it as the answer, a notice records it when closing the card.
+  // One row: confirm button on the left, single-line input on the right.
   const textForm = [
     {
       tag: "form",
       name: notice ? "handling_note" : `ask_text_${card.id}`,
+      direction: "horizontal",
+      horizontal_align: "left",
+      vertical_align: "center",
       elements: [
-        {
-          tag: "input",
-          name: "note",
-          input_type: "multiline_text",
-          rows: 2,
-          auto_resize: true,
-          max_length: 1000,
-          // The label stays while typing, the placeholder goes: an option click doesn't carry the words, so the label says so.
-          label: {
-            tag: "plain_text",
-            content: notice ? "处理说明（可不填）" : "写了字要点“提交文字”，点选项不会带上写的字",
-          },
-          label_position: "top",
-          placeholder: {
-            tag: "plain_text",
-            content: notice ? "比如：已回复他视频下周发；或：群发广告，不用管" : "选项都不合适，就直接写回答",
-          },
-        },
         {
           tag: "button",
           name: notice ? `handling_note_submit_${card.id}` : `ask_text_submit_${card.id}`,
           form_action_type: "submit",
-          type: notice ? "primary" : "default",
-          text: { tag: "plain_text", content: notice ? "记录并结案" : "提交文字" },
+          type: notice ? "default" : "primary",
+          text: { tag: "plain_text", content: "确认" },
+        },
+        {
+          tag: "input",
+          name: "note",
+          input_type: "text",
+          width: "fill",
+          max_length: 1000,
+          placeholder: {
+            tag: "plain_text",
+            content: notice ? "处理说明（可不填）" : "填写意见，点左侧确认发回修改者",
+          },
         },
       ],
     },
   ];
+  // Internal rule slugs such as confirm-hapi aren't for people; readable rule names still say where a card came from.
+  const source = card.rule && card.rule !== card.title && !/^[a-z0-9][a-z0-9_-]*$/i.test(card.rule) ? card.rule : null;
   return {
     schema: "2.0",
     config: { update_multi: true, enable_forward: false },
     header: {
       title: { tag: "plain_text", content: card.title },
-      // Which rule or task it came from, in every state: cards from many places reach one person.
-      ...(card.rule && card.rule !== card.title
-        ? { subtitle: { tag: "plain_text", content: `来源：${card.rule}` } }
-        : {}),
+      ...(source ? { subtitle: { tag: "plain_text", content: `来源：${source}` } } : {}),
       template: card.state === "open" ? "blue" : card.state === "closed" ? "grey" : "green",
     },
     body: {
       elements: [
         ...(card.text ? [{ tag: "markdown", content: card.text }] : []),
         ...(card.state === "open"
-          ? [...(notice ? textForm : []), ...card.options.map(option), ...(notice ? [] : textForm)]
+          ? [...(notice ? textForm : []), ...choices, ...(notice ? [] : textForm)]
           : [...afterwards, ...noteSaid]),
       ],
     },

@@ -57,14 +57,23 @@ test("a card says which rule or task it came from, in every state, unless its ti
   );
   assert.equal(from(base), undefined, "the hub's own cards name no rule");
   assert.equal(from({ ...base, kind: "notice", rule: "AIHOT 告警", title: "AIHOT 告警" }), undefined);
+  assert.equal(from({ ...base, rule: "confirm-hapi" }), undefined, "internal rule slugs aren't shown to people");
 });
 
 test("a card shows its options while it's open, and what became of it after", () => {
   const open = render(base);
-  const blocks = open.body.elements.filter((e) => e.tag === "interactive_container") as any[];
-  assert.equal(blocks.length, 2);
-  assert.deepEqual(blocks[1].behaviors[0].value, { card: 5, choice: 1 });
-  assert.equal(blocks[1].border_color, "blue", "what's recommended stands out");
+  const row = open.body.elements.find((e) => e.tag === "column_set") as any;
+  assert.equal(row.columns.length, 2, "two choices share one row");
+  assert.deepEqual(row.columns[0].elements[0].behaviors[0].value, { card: 5, choice: 0 });
+  assert.deepEqual(row.columns[1].elements[0].behaviors[0].value, { card: 5, choice: 1 });
+  assert.equal(row.columns[1].elements[0].type, "primary", "what's recommended stands out on the right");
+  assert.equal(row.columns[0].elements[0].type, "default");
+  const confirm = render({ ...base, options: ["通过", "退回"], recommend: null }).body.elements.find(
+    (e) => e.tag === "column_set",
+  ) as any;
+  assert.deepEqual(confirm.columns[0].elements[0].text.content, "退回", "cancel goes on the left");
+  assert.deepEqual(confirm.columns[1].elements[0].text.content, "通过", "confirm goes on the right");
+  assert.equal(confirm.columns[1].elements[0].behaviors[0].value.choice, 0, "confirm keeps its original choice index");
   const said = (card: Card) => JSON.stringify(render(card).body.elements);
   assert.match(said({ ...base, state: "decided", choice: 1 }), /你选了「留着」，已记录/);
   assert.ok(!said({ ...base, state: "decided", choice: 1 }).includes("callback"));
@@ -72,20 +81,32 @@ test("a card shows its options while it's open, and what became of it after", ()
   assert.match(said({ ...base, state: "decided", answer: "归档" }), /你选了「归档」/);
   assert.match(said({ ...base, state: "closed", result: "问题自己好了" }), /不用决定了：问题自己好了/);
   assert.match(said({ ...base, kind: "notice", state: "closed", options: [], result: "已处理" }), /已处理/);
-  const noticeOpen = JSON.stringify(render({ ...base, kind: "notice", options: [] }).body.elements);
-  assert.ok(noticeOpen.includes('"tag":"form"'), "a notice can take a line of your own");
-  assert.ok(noticeOpen.includes("handling_note_submit_5"), "the submit button carries the card's number");
-  assert.ok(noticeOpen.includes('"name":"note"'), "the form's field has a name, so its words come back");
+  const noticeOpen = render({ ...base, kind: "notice", options: [] }).body.elements as any[];
+  const noticeForm = noticeOpen.find((e) => e.tag === "form");
+  assert.ok(noticeForm, "a notice can take a line of your own");
+  assert.equal(noticeForm.direction, "horizontal", "the notice form stays on one row");
+  assert.equal(noticeForm.elements[0].tag, "button", "submit button is on the left");
+  assert.equal(noticeForm.elements[1].tag, "input", "input is on the right");
   assert.ok(
-    noticeOpen.includes('"form_action_type":"submit"'),
+    JSON.stringify(noticeForm).includes("handling_note_submit_5"),
+    "the submit button carries the card's number",
+  );
+  assert.ok(
+    JSON.stringify(noticeForm).includes('"name":"note"'),
+    "the form's field has a name, so its words come back",
+  );
+  assert.ok(
+    JSON.stringify(noticeForm).includes('"form_action_type":"submit"'),
     "the way a Feishu 2.0 card marks a form's submit button",
   );
-  const askOpen = JSON.stringify(render(base).body.elements);
-  assert.ok(askOpen.includes("ask_text_submit_5"), "an ask card can take words too, not only a choice");
-  assert.ok(askOpen.includes('"name":"note"'), "the ask form's field has a name, so its words come back");
-  const box = (render(base).body.elements as any[]).find((e) => e.tag === "form").elements[0];
-  assert.match(box.label.content, /提交文字/, "the label, still there while typing, says how the words are sent");
-  assert.match(box.label.content, /点选项不会带上/, "and that an option click leaves them behind");
+  const askForm = (render(base).body.elements as any[]).find((e) => e.tag === "form");
+  assert.equal(askForm.direction, "horizontal", "the ask form stays on one row");
+  assert.equal(askForm.elements[0].tag, "button", "confirm button is on the left");
+  assert.equal(askForm.elements[1].tag, "input", "input is on the right");
+  assert.equal(askForm.elements[1].input_type, "text", "single line, not a two-row textarea");
+  assert.equal(askForm.elements[1].label, undefined, "no label above the input");
+  assert.match(askForm.elements[1].placeholder.content, /确认/, "the placeholder says how the words are sent");
+  assert.ok(askForm.elements[0].name.includes("ask_text_submit_5"), "an ask card can take words too");
   assert.ok(
     !said({ ...base, state: "decided", choice: 1 }).includes('"tag":"form"'),
     "a settled ask card has no form left to submit",
