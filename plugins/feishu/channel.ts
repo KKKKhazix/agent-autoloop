@@ -132,8 +132,14 @@ export function render(card: Card) {
       ],
     },
   ];
-  // Internal rule slugs such as confirm-hapi aren't for people; readable rule names still say where a card came from.
-  const source = card.rule && card.rule !== card.title && !/^[a-z0-9][a-z0-9_-]*$/i.test(card.rule) ? card.rule : null;
+  // Prefer the matter's repository and number (for example "veniai/autoloop-extensions #67") over internal rule slugs
+  // such as confirm-hapi; readable rule names still say where a card came from when there is no repository lane.
+  const lane = card.lane?.trim() ?? "";
+  const repo = /^([\w.-]+\/[\w.-]+)(?:#(\d+))?$/.exec(lane);
+  const fromLane = repo ? (repo[2] ? `${repo[1]} #${repo[2]}` : repo[1]) : null;
+  const readableRule =
+    card.rule && card.rule !== card.title && !/^[a-z0-9][a-z0-9_-]*$/i.test(card.rule) ? card.rule : null;
+  const source = fromLane ?? readableRule;
   return {
     schema: "2.0",
     config: { update_multi: true, enable_forward: false },

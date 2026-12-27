@@ -48,7 +48,7 @@ const base: Card = {
   link: "https://hub.test/c/x",
 };
 
-test("a card says which rule or task it came from, in every state, unless its title already does", () => {
+test("a card says which repository matter or readable rule it came from, in every state, unless its title already does", () => {
   const from = (card: Card) => (render(card).header as any).subtitle?.content;
   assert.equal(from({ ...base, rule: "开源站每日巡检" }), "来源：开源站每日巡检");
   assert.equal(
@@ -57,7 +57,23 @@ test("a card says which rule or task it came from, in every state, unless its ti
   );
   assert.equal(from(base), undefined, "the hub's own cards name no rule");
   assert.equal(from({ ...base, kind: "notice", rule: "AIHOT 告警", title: "AIHOT 告警" }), undefined);
+  assert.equal(
+    from({ ...base, rule: "confirm", lane: "veniai/autoloop-extensions#67" }),
+    "来源：veniai/autoloop-extensions #67",
+    "repository and PR are readable to people, unlike the internal confirm rule slug",
+  );
+  assert.equal(
+    from({ ...base, rule: "confirm-hapi", lane: "veniai/hapiboxx#771", state: "done", choice: 0, result: "合并" }),
+    "来源：veniai/hapiboxx #771",
+    "settled cards keep where they came from",
+  );
+  assert.equal(from({ ...base, rule: "confirm-hapi", lane: "veniai/hapiboxx" }), "来源：veniai/hapiboxx");
   assert.equal(from({ ...base, rule: "confirm-hapi" }), undefined, "internal rule slugs aren't shown to people");
+  assert.equal(
+    from({ ...base, rule: "确认合并", lane: "周末巡检" }),
+    "来源：确认合并",
+    "unknown lanes fall back to readable rules",
+  );
 });
 
 test("a card shows its options while it's open, and what became of it after", () => {
