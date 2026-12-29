@@ -308,8 +308,7 @@ export function render(state: any, { color, columns }: { color: boolean; columns
     const flat: [string, Style][] = parts.map(([text, look]) => [text.replace(/\s*\n\s*/g, " "), look]);
     const plain = flat.map(([text]) => text).join(" → ");
     const lines = wrap(plain, room - indent.length, card.kind === "notice" ? 1 : 2);
-    if (lines.length === 1 && lines[0] === plain)
-      say(indent + flat.map(([text, look]) => look(text)).join(dim(" → ")));
+    if (lines.length === 1 && lines[0] === plain) say(indent + flat.map(([text, look]) => look(text)).join(dim(" → ")));
     else for (const line of lines) say(indent + line);
   }
 
