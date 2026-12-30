@@ -98,10 +98,15 @@ export const cardInputs = {
   tell(draft: Draft, key: string, title: string, text: string) {
     const told = createCard(draft, { key, title, text, kind: "notice", fyi: true, once: true });
     if (!told.duplicate) return told;
-    // Said again after a channel didn't get it: every channel still without this version gets another go.
+    // A channel can miss its entire retry window without polling again. Keep live leases and backoff intact.
     const card = draft.view.get("cards", told.card)!;
     const waiting = rows(draft.view, "deliveries", { card_id: told.card }).filter(
-      (delivery) => delivery.version < card.version,
+      (delivery) =>
+        delivery.version < card.version &&
+        (delivery.given_up ||
+          (delivery.first_try_at &&
+            draft.now - Date.parse(delivery.first_try_at) > RESEND_WINDOW &&
+            (!delivery.not_before || Date.parse(delivery.not_before) <= draft.now))),
     );
     for (const { card_id, channel } of waiting) {
       put(draft, "deliveries", `${card_id}:${channel}`, { given_up: 0, ...NOT_TRYING });

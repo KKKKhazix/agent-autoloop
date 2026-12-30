@@ -879,6 +879,23 @@ test("what only needed saying is told once per key; given up, it can be told aga
   assert.equal(plain.text, "周报（更新）");
 });
 
+test("telling again preserves a live delivery lease, its backoff and a delivered channel", () => {
+  clean();
+  const first = tell("source:app:k", "应用", "周报", at(0));
+  const chat = nextCard("chat", at(0))!;
+  const plain = nextCard("plain", at(0))!;
+  delivered("plain", first.card, plain.version, "sent", at(0));
+  const again = (minute: number) => tell("source:app:k", "应用", "新周报", at(minute));
+  assert.equal(again(0).duplicate, true);
+  assert.equal(nextCard("chat", at(0)), null);
+  failed("chat", first.card, chat.version, "挂了", at(0));
+  assert.equal(again(0).duplicate, true);
+  assert.equal(nextCard("chat", at(0)), null);
+  assert.equal(again(58).duplicate, false);
+  assert.equal(nextCard("chat", at(58))!.text, "新周报");
+  assert.equal(nextCard("plain", at(58)), null);
+});
+
 test("a re-told notice retries a failed channel whose first try timed out even if it had not given up yet", () => {
   clean();
   const first = tell("source:app:k", "应用", "周报", at(0));
