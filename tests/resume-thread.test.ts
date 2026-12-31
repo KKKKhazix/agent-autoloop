@@ -285,6 +285,41 @@ test("without the option, an answer doesn't open a session a round may still be 
   assert.equal(it.claim().session, null);
 });
 
+test("a busy session withheld from an answer keeps its exclusion and target across retries", () => {
+  const it = hub();
+  const without = structuredClone(rules);
+  delete without.rules.find((rule) => rule.name === "意见")!.resume;
+  it.act("rules", without);
+  it.message();
+  const asking = it.claim();
+  const ask = ["一", "二"].map((title) => ({ title, text: "x", options: ["甲", "乙"] }));
+  it.act("finish", asking.run, asking.token, { outcome: "done", session: "S", ask });
+  const [first, second] = it.cards().filter((card) => card.kind === "ask");
+  it.act("answer", first.id, { choice: 0 });
+  const lost = it.claim();
+  assert.equal(lost.session, "S");
+  it.act("started", lost.run, lost.token, { session: "S" });
+  it.loseTrack();
+  it.act("answer", second.id, { choice: 0 });
+  const held = it.claim();
+  assert.equal(held.session, null);
+  assert.equal(held.sessionBusy, true);
+  it.act("finish", held.run, held.token, { outcome: "failed", error: "adapter unavailable" });
+  it.pass(6);
+  const retry = it.claim();
+  assert.equal(retry.run, held.run);
+  assert.equal(retry.session, null);
+  assert.equal(retry.sessionBusy, true, "a retry still withholds the session while another round may use it");
+  it.act("finish", retry.run, retry.token, { outcome: "failed", error: "still unavailable" });
+  it.pass(11);
+  it.act("finish", lost.run, lost.token, { outcome: "done", session: "S" });
+  const resumed = it.claim();
+  assert.equal(resumed.run, held.run);
+  assert.equal(resumed.session, "S", "the withheld target comes back once the other round ends");
+  assert.equal(resumed.sessionBusy, undefined);
+  it.check();
+});
+
 test("a rule moved to another group under a round still going waits for it, then goes on in its session", () => {
   const it = hub();
   it.round("S");

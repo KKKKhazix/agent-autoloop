@@ -66,8 +66,9 @@ function settleSession(draft: Draft, run: Row) {
   const rule = ruleNamed(draft, run.rule);
   const thread = { rule: run.rule, lane: run.lane };
   // Re-evaluate a previous claim's exclusion on every new claim, including after an agent change.
-  if (run.busy_session) put(draft, "runs", run.id, { busy_session: null });
-  const carried = run.session ?? run.resume;
+  const previous = run.busy_session;
+  if (previous) put(draft, "runs", run.id, { busy_session: null });
+  const carried = run.session ?? run.resume ?? previous;
   let session = carried;
   if (!session && rule?.resume) {
     const [last] = rows(draft.view, "runs", { ...thread, state: ["done", "nothing", "cancelled"] }, 1, true);
@@ -80,6 +81,7 @@ function settleSession(draft: Draft, run: Row) {
   if (going.some((other) => (other.session ?? other.resume) === session)) {
     put(draft, "runs", run.id, { ...nulls("session", "resume"), busy_session: session });
   } else if (session !== carried) put(draft, "runs", run.id, { resume: session });
+  else if (previous && run.session === null && run.resume === null) put(draft, "runs", run.id, { resume: session });
 }
 
 /** Keep one snapshot of a receipt's origin. Cards, timers and emitted events all belong to the same round. */
