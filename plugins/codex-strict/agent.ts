@@ -35,13 +35,20 @@ export default {
         // Login shell output.
       }
     }
+    const order = boundaries.join();
+    const limitedUntil = (seen as typeof seen & { limitedUntil?: string }).limitedUntil;
+    if (!seen.session || !threadId.test(seen.session)) return { error: "无法确认原会话及本轮结果" };
+    if (order === "thread.started,turn.started,turn.completed") {
+      if (seen.error) return { error: "原会话没有留下可确认的结果" };
+      return seen;
+    }
     if (
-      !seen.session ||
-      !threadId.test(seen.session) ||
-      boundaries.join() !== "thread.started,turn.started,turn.completed"
+      order === "thread.started,turn.started,turn.failed" &&
+      seen.finished &&
+      seen.error &&
+      typeof limitedUntil === "string"
     )
-      return { error: "无法确认原会话及本轮结果" };
-    if (seen.error) return { error: "原会话没有留下可确认的结果" };
-    return seen;
+      return { ...seen, limitedUntil };
+    return { error: "无法确认原会话及本轮结果" };
   },
 } satisfies Adapter;
