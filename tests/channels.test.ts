@@ -468,6 +468,58 @@ esac
   );
 });
 
+test("feishu: an empty optional handling note still submits a notice", async () => {
+  const stem = join(dir, "lark-cli-empty-note");
+  const lark = process.platform === "win32" ? `${stem}.cmd` : stem;
+  if (process.platform === "win32") {
+    writeFileSync(
+      `${stem}.js`,
+      `#!/usr/bin/env node
+import { setTimeout as wait } from "node:timers/promises";
+if (process.argv.includes("event")) {
+  console.log(${JSON.stringify(JSON.stringify({ action_name: "handling_note_submit_9", action_tag: "button", action_value: "", form_value: "", operator_id: "ou_me", message_id: "om_9" }))});
+  await wait(30_000);
+} else {
+  for await (const _ of process.stdin);
+  console.log(JSON.stringify({ ok: true, data: { message_id: "om_9" } }));
+}
+`,
+    );
+    writeFileSync(lark, `@echo off\r\n"%~dp0${stem.slice(dir.length + 1)}.js" %*\r\n`);
+  } else {
+    writeFileSync(
+      lark,
+      `#!/bin/sh
+case "$*" in
+  *"event consume"*)
+    echo '{"action_name":"handling_note_submit_9","action_tag":"button","action_value":"","form_value":"","operator_id":"ou_me","message_id":"om_9"}'
+    exec sleep 30 ;;
+  *) cat > /dev/null; echo '{"ok":true,"data":{"message_id":"om_9"}}' ;;
+esac
+`,
+    );
+    chmodSync(lark, 0o755);
+  }
+  const stop = new AbortController();
+  const answers: unknown[][] = [];
+  let answered = () => {};
+  const click = new Promise<void>((resolve) => (answered = resolve));
+  const hub = {
+    async nextCard() {
+      await Promise.race([click, new Promise((resolve) => setTimeout(resolve, 2_000))]);
+      stop.abort();
+      return { card: null };
+    },
+    async answer(...args: unknown[]) {
+      answers.push(args);
+      answered();
+      return { changed: true };
+    },
+  };
+  await feishu({ hub: hub as any, options: { user: "ou_me", lark }, log: () => {}, signal: stop.signal });
+  assert.deepEqual(answers, [[9, { choice: 0, by: "ou_me", ref: "om_9" }]]);
+});
+
 test("feishu: an ask card's text form answers with the words and no choice", async () => {
   const log = join(dir, "lark-free.log");
   const lark = join(dir, "lark-cli-free");
