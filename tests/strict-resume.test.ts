@@ -189,3 +189,23 @@ test("a withheld busy session never launches even after journal recovery", async
   assert.equal(results[0].session, undefined);
   await worker.tidy();
 });
+
+test("strict resume requires an explicit quota reset on the failed turn before any work", async () => {
+  const strict = (await import("../plugins/codex-strict/agent.ts")).default;
+  const message = "You’ve hit your usage limit. Try again at Dec 10th, 2026 1:26 AM.";
+  const failed = (message: string) => ({ type: "turn.failed", error: { message } });
+  for (const events of [
+    [failed("You’ve hit your usage limit. Try again later.")],
+    [failed("You’ve hit your usage limit. Try again at 99:88 AM.")],
+    [failed("network error"), { type: "error", message }],
+    [{ type: "item.started", item: { type: "command_execution" } }, failed(message)],
+    [failed(message), failed(message)],
+  ]) {
+    const stdout = [{ type: "thread.started", thread_id: session }, { type: "turn.started" }, ...events]
+      .map((event) => JSON.stringify(event))
+      .join("\n");
+    const seen = strict.read(stdout, 1, "");
+    assert.ok(seen.error);
+    assert.ok(!("limitedUntil" in seen), stdout);
+  }
+});

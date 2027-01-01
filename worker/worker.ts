@@ -200,7 +200,13 @@ export function createWorker({
     if (adapter.strictResume && entry.resume !== null) {
       if (entry.why === "timeout") return blockResume(entry, `超过 ${entry.job.agent.timeout ?? TIMEOUT_MINUTES} 分钟`);
       if (exit === null) return blockResume(entry, "进程退出状态不明");
-      const usageLimit = seen.error !== undefined && seen.session === entry.resume && dateTime(seen.limitedUntil);
+      const usageLimit =
+        seen.finished &&
+        seen.started &&
+        !seen.text &&
+        seen.error &&
+        seen.session === entry.resume &&
+        dateTime(seen.limitedUntil);
       if (
         !usageLimit &&
         (exit !== 0 || seen.session !== entry.resume || seen.error !== undefined || !seen.text?.trim())
