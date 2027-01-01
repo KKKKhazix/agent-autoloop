@@ -401,3 +401,25 @@ test("a busy session is withheld, but strict workers can distinguish it from a f
   assert.equal(next.sessionBusy, undefined);
   it.check();
 });
+
+test("a withheld session cannot follow a retry to a different agent", () => {
+  const it = hub();
+  it.round("S");
+  it.message();
+  const lost = it.claim();
+  it.loseTrack();
+  it.message();
+  const held = it.claim();
+  assert.equal(held.sessionBusy, true);
+  it.act("finish", held.run, held.token, { outcome: "failed", error: "adapter unavailable" });
+  const moved = structuredClone(rules);
+  moved.rules.find((rule) => rule.name === "意见")!.to = "a3";
+  it.act("rules", moved);
+  it.act("finish", lost.run, lost.token, { outcome: "done", session: "S" });
+  it.pass(6);
+  const retry = it.claim();
+  assert.equal(retry.agent.id, "a3");
+  assert.equal(retry.session, null);
+  assert.equal(retry.sessionBusy, undefined);
+  it.check();
+});
