@@ -45,7 +45,7 @@ function wrap(text: string, room: number, max = Infinity): string[] {
   return kept;
 }
 
-const LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
+const LINK = /\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
 const unlinked = (text: string) => text.replace(LINK, "$1");
 
 const WEEK = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
