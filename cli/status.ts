@@ -49,9 +49,14 @@ function links(text: string) {
   const found: { words: string; url: string; start: number; end: number }[] = [];
   for (let i = 0; i < text.length; i++) {
     if (text[i] !== "[") continue;
+    let labelDepth = 1;
     let close = i + 1;
-    while (close < text.length && text[close] !== "]") close++;
-    if (close === i + 1 || text[close + 1] !== "(") continue;
+    while (close < text.length) {
+      if (text[close] === "[") labelDepth++;
+      else if (text[close] === "]" && --labelDepth === 0) break;
+      close++;
+    }
+    if (close >= text.length || close === i + 1 || text[close + 1] !== "(") continue;
     let depth = 1;
     let end = close + 2;
     while (end < text.length && !/\s/.test(text[end])) {

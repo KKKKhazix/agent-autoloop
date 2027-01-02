@@ -168,6 +168,21 @@ test("a markdown link keeps balanced parentheses in its address", () => {
   assert.match(nested, /https:\/\/example\.com\/wiki\/Foo_\(bar_\(baz\)\)/);
   assert.doesNotMatch(nested, /\]\(/);
   assert.match(nested, /看嵌套。/);
+  const cited = render(
+    {
+      ...state,
+      cards: [
+        {
+          ...state.cards[0],
+          text: "看[见 [1]](https://example.com/cite)。",
+        },
+      ],
+    },
+    { color: false, columns: 120 },
+  );
+  assert.match(cited, /https:\/\/example\.com\/cite/);
+  assert.doesNotMatch(cited, /\]\(/);
+  assert.match(cited, /看见 \[1\]。/);
 });
 
 test("short multi-line recent card text collapses onto one indented line", () => {
