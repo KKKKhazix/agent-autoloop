@@ -14,6 +14,10 @@ test("wecom: sentence punctuation after a bare address stays outside the link", 
   assert.equal(content("see https://example.com/a, then"), "see [打开链接](https://example.com/a), then");
   assert.equal(content('\"https://example.com/a\"'), '\"[打开链接](https://example.com/a)\"');
   assert.equal(content("(https://example.com/a)"), "([打开链接](https://example.com/a))");
+  assert.equal(content("看看 https://example.com/a！"), "看看 [打开链接](https://example.com/a)！");
+  assert.equal(content("见 https://example.com/a："), "见 [打开链接](https://example.com/a)：");
+  assert.equal(content("https://example.com/a？"), "[打开链接](https://example.com/a)？");
+  assert.equal(content("https://example.com/a、"), "[打开链接](https://example.com/a)、");
   assert.equal(
     content("https://en.wikipedia.org/wiki/Foo_(bar) end"),
     "[打开链接](https://en.wikipedia.org/wiki/Foo_(bar)) end",

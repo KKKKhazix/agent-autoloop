@@ -6,7 +6,7 @@ function splitTrailing(url: string): [string, string] {
   let end = url.length;
   while (end > 0) {
     const last = url[end - 1];
-    if (".,;:!?'\"".includes(last)) {
+    if (".,;:!?'\"！？：；，。、”’」』）》】".includes(last)) {
       end--;
       continue;
     }
