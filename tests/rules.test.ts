@@ -117,6 +117,9 @@ test("a mistake says which rule and what is wrong", () => {
     r.rules[3].when.cron = "0 0 30 2 *";
   }, /规则「早报」.*不会到来/);
   problem((r) => {
+    r.elsewhere[0].cron = "0 0 30 2 *";
+  }, /定时任务「每周清理」.*不会到来/);
+  problem((r) => {
     r.rules[0].tell = "sometimes";
   }, /规则「意见」.*tell/);
   problem((r) => {

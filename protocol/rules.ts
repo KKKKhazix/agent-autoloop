@@ -214,6 +214,9 @@ export function parseRules(json: string, now: number, timezone: string): Rules {
       ["prompt", isText, NOT_EMPTY, true],
     ]);
     if (!isObject(task)) continue;
+    if (isCron(task.cron) && nextRun(parseCron(task.cron as string)!, now, rules.timezone) === null) {
+      issues.push(`定时任务「${name}」的定时永远不会到来：${task.cron}`);
+    }
     // Its answers go on like a round of a rule, so they need what a rule needs.
     const words = task.skill !== undefined || task.prompt !== undefined;
     if (words && task.cwd === undefined) issues.push(`定时任务「${name}」写了回答后照什么做，还要写 cwd：在哪接着做`);
