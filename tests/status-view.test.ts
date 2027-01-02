@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { colorFor, render, replayCommand, runRows, spaceWarning, width } from "../cli/status.ts";
+import { visibleTree } from "../cli/terminal.ts";
 
 const now = "2026-11-07T02:00:00.000Z"; // 10:00 in Asia/Shanghai
 const run = (id: number, state: string, rule: string, more: object = {}) => ({
@@ -111,6 +112,19 @@ test("control sequences in card, run and event text cannot act on the terminal",
   assert.ok(!colored.includes("\x1b[2J"));
   assert.ok(!colored.includes("\x1b]"));
   assert.ok(!colored.includes("\x07"));
+});
+
+test("visibleTree sanitizes control sequences in object keys too", () => {
+  const keyed = visibleTree({
+    [`bad\x1b]0;spoof\x07`]: ["value\x07", { [`nested\x1b[2J`]: 1 }],
+  }) as Record<string, any[]>;
+  const keys = Object.keys(keyed);
+  assert.ok(keys.every((key) => !key.includes("\x1b") && !key.includes("\x07")));
+  assert.match(keys[0], /\uFFFD/);
+  const nested = keyed[keys[0]][1] as Record<string, number>;
+  assert.ok(Object.keys(nested).every((key) => !key.includes("\x1b")));
+  assert.match(Object.keys(nested)[0], /\uFFFD/);
+  assert.equal(nested[Object.keys(nested)[0]], 1);
 });
 
 test("Chinese, Japanese and Korean characters take two columns, and columns line up after them", () => {
