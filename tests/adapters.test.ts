@@ -207,7 +207,9 @@ test("Claude Code: a usage limit with background tasks still reports its reset t
   };
   const words = "You've hit your 5-hour limit · resets 1:50pm (Asia/Shanghai)";
   const refused = { ...said(words, 2), is_error: true, api_error: "usage_limit_reached", api_error_status: 429 };
-  const reading = claude.read(stream(init, tasks("t1"), limit, refused), 1, "");
+  const output = stream(init, tasks("t1"), limit, refused);
+  assert.deepEqual(claude.read(output, null, ""), { session: "s", started: true }, "still running");
+  const reading = claude.read(output, 1, "");
   assert.deepEqual([reading.error, reading.limitedUntil], [words, "2026-11-06T05:50:00.000Z"]);
 });
 

@@ -80,8 +80,16 @@ export default {
       (message) => ["assistant", "user"].includes(message?.type) || message?.subtype === "init",
     );
     const tasks = messages.findLast((message) => message?.subtype === "background_tasks_changed")?.tasks ?? [];
+    // A null code means the process is still running. Only a real exit can settle a provisional limit.
+    const exitedAtLimit = code !== null && code !== 0 && result?.api_error === "usage_limit_reached";
+    if (!result || another || (tasks.length && code !== 0 && !exitedAtLimit)) {
+      // Its messages are what it was doing, not what went wrong.
+      return code === null
+        ? known
+        : { ...known, error: tail(stderr || (messages.length ? "" : stdout)) || "没留下结果" };
+    }
     // Its input_tokens leave out what was read from or written to the cache; `input` counts all of it, as Codex's does.
-    const usage = result?.usage
+    const usage = result.usage
       ? {
           input:
             (result.usage.input_tokens ?? 0) +
@@ -92,23 +100,7 @@ export default {
         }
       : undefined;
     // Resumed, it goes on counting the price from the session so far, though its tokens start again.
-    const sessionUsage = result?.total_cost_usd === undefined ? undefined : { cost: result.total_cost_usd };
-    if (!result || another || (tasks.length && code !== 0)) {
-      // A background task still running keeps the result provisional, but an explicit usage limit is still
-      // the reason this run stopped: keep its reset time instead of dropping it as "no result".
-      if (result && !another && tasks.length && code !== 0) {
-        const limited = limitedUntil(messages, result);
-        if (limited.limitedUntil) {
-          const error =
-            String(result.result ?? "").split("\n")[0] || result.errors?.[0] || result.subtype || "没留下结果";
-          return { ...known, usage, sessionUsage, finished: true, error, ...limited };
-        }
-      }
-      // Its messages are what it was doing, not what went wrong.
-      return code === null
-        ? known
-        : { ...known, error: tail(stderr || (messages.length ? "" : stdout)) || "没留下结果" };
-    }
+    const sessionUsage = result.total_cost_usd === undefined ? undefined : { cost: result.total_cost_usd };
     const said = String(result.result ?? "");
     // A background task that ends after its answer calls the run back for another turn, and that turn's word replaces the
     // one that carried its receipt. What it asked of the hub is still what it wants, so the words stay the last turn's and
@@ -123,7 +115,7 @@ export default {
             .findLast((block) => block !== undefined)
         : undefined;
     const text = carried === undefined ? said : `${said}\n\n${carried}`;
-    if (result.is_error || result.subtype !== "success") {
+    if (result.is_error || result.subtype !== "success" || exitedAtLimit) {
       const error = said.split("\n")[0] || result.errors?.[0] || result.subtype || "没留下结果";
       return { ...known, usage, sessionUsage, finished: true, error, ...limitedUntil(messages, result) };
     }
