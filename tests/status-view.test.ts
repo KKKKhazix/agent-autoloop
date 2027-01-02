@@ -91,6 +91,28 @@ test("colour only on a terminal without NO_COLOR, and none at all when it's off"
   assert.match(render(state, { color: true, columns: 100 }), /\x1b\[/);
 });
 
+test("control sequences in card, run and event text cannot act on the terminal", () => {
+  const esc = "\x1b]8;;https://evil.example\x07CLICK\x1b]8;;\x07";
+  const evil = {
+    ...state,
+    cards: [{ ...state.cards[0], title: `bad ${esc}`, text: `第一行\x1b[2J第二行`, options: ["红\x1b[31m", "绿"] }],
+    recentCards: [{ ...state.recentCards[0], title: `标题\x1b]0;spoof\x07`, answer: `说明\x07` }],
+    runs: [run(3, "claimed", "早报"), run(2, "done", "早报", { summary: `好了${esc}` })],
+    blocked: [{ ...state.blocked[0], summary: `摘要\x1b[2J` }],
+    unrouted: [{ ...state.unrouted[0], summary: `未路由\x1b[31m` }],
+  };
+  const plain = render(evil, { color: false, columns: 100 });
+  assert.ok(!plain.includes("\x1b"));
+  assert.ok(!plain.includes("\x07"));
+  assert.match(plain, /\uFFFD/);
+  assert.match(plain, /bad .*CLICK/);
+  const colored = render(evil, { color: true, columns: 100 });
+  assert.ok(colored.includes("\x1b["));
+  assert.ok(!colored.includes("\x1b[2J"));
+  assert.ok(!colored.includes("\x1b]"));
+  assert.ok(!colored.includes("\x07"));
+});
+
 test("Chinese, Japanese and Korean characters take two columns, and columns line up after them", () => {
   assert.equal(width("中a"), 3);
   assert.equal(width("日本語"), 6);

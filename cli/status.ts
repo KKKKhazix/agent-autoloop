@@ -1,6 +1,7 @@
 // `agent-autoloop status` for a person: what waits for them first, then what's going on, then what only reports.
 // Colour only on a terminal: a pipe, a file or an Agent reading it gets plain text, and scripts use --json.
 import { spendLines } from "./spend.ts";
+import { visible, visibleTree } from "./terminal.ts";
 
 type Style = (text: string) => string;
 
@@ -118,8 +119,10 @@ export const replayCommand = (rule: string, since: string, windows = process.pla
 /** One event a pause skipped, in a line no wider than `room`: when it came, from where, what and about what. */
 export function skippedLine(event: any, room: number, when: (iso: string) => string, from = (id: string) => id) {
   const head = `${when(event.receivedAt)}  `;
-  const what = `${from(event.source)} ${event.type} ${event.subject}${event.summary ? `：${event.summary}` : ""}`;
-  return head + wrap(what, room - width(head), 1)[0];
+  const what = visible(
+    `${from(event.source)} ${event.type} ${event.subject}${event.summary ? `：${event.summary}` : ""}`,
+  );
+  return visible(head + wrap(what, room - width(head), 1)[0]);
 }
 
 /** A finished run is no longer going or waiting to go. */
@@ -127,6 +130,8 @@ export const finished = (run: any) => run.state !== "claimed" && run.state !== "
 
 /** Finished runs, each its own entry: when it ended, its number, how and its rule, then a line or two of what came of it. */
 export function runRows(state: any, runs: any[], { color, columns }: { color: boolean; columns?: number }) {
+  state = visibleTree(state);
+  runs = visibleTree(runs);
   const room = Math.min(columns || 100, 120);
   const { dim, red, green, yellow } = stylesFor(color);
   const { when } = clockFor(state);
@@ -187,6 +192,7 @@ export function spaceWarning(available: number | null | undefined, minimumMiB: n
 }
 
 export function render(state: any, { color, columns }: { color: boolean; columns?: number }) {
+  state = visibleTree(state);
   const room = Math.min(columns || 100, 120);
   const { bold, dim, underline, red, green, yellow, magenta, cyan, heading } = stylesFor(color);
   const { when, lasted } = clockFor(state);

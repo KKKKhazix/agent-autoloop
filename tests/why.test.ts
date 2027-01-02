@@ -283,3 +283,24 @@ test("why keeps a parent's receipt out of the run triggered by its event", async
   assert.match(finished, /本次未完成：发货超时；重试时间/);
   assert.match(finished, /结束：已发货/);
 });
+
+test("why replaces terminal control sequences in card and result text", async () => {
+  const when = start + 20 * 60_000;
+  const esc = "\x1b]8;;https://evil.example\x07CLICK\x1b]8;;\x07";
+  hub.ingest("shop", { id: "esc-1", type: "order.created", subject: "esc-1" }, when);
+  const job = hub.claimNext("mac-mini", "esc-claim", when + 1000)!;
+  hub.finish(
+    job.run,
+    job.token,
+    {
+      outcome: "done",
+      summary: `完成${esc}`,
+      notice: [{ title: `通知${esc}`, text: `正文\x1b[2J${esc}` }],
+    },
+    when + 2000,
+  );
+  const output = await cli("why", String(job.run));
+  assert.ok(!output.includes("\x1b"));
+  assert.ok(!output.includes("\x07"));
+  assert.match(output, /\uFFFD/);
+});

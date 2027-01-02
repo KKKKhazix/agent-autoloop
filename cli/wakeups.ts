@@ -2,6 +2,7 @@ import type { Fact } from "../kernel/evolve.ts";
 import type { Hub } from "../protocol/client.ts";
 import type { Usage } from "../protocol/validate.ts";
 import { readRuns } from "./runs.ts";
+import { visible } from "./terminal.ts";
 
 type History = Pick<Hub, "state" | "ruleRuns" | "why">;
 export type HistoryRun = {
@@ -109,7 +110,7 @@ export function wakeupText(report: Awaited<ReturnType<typeof wakeupReport>>) {
   for (const group of report.groups) {
     const show = (m: Measure) => (m.reported ? `${m.sum}（${m.reported}/${group.rounds} 轮上报）` : "未上报");
     lines.push(
-      `${group.rule} · ${labels[group.cause]} · ${group.rounds} 轮，其中有过失败的 ${group.withFailures} 轮`,
+      `${visible(group.rule)} · ${labels[group.cause]} · ${group.rounds} 轮，其中有过失败的 ${group.withFailures} 轮`,
       `  输入 ${show(group.input)}，其中缓存读取 ${show(group.cached)}；未缓存输入 ${show(group.uncachedInput)}，输出 ${show(group.output)}，费用 ${show(group.cost)}`,
       `  核对轮次：${group.examples.map((id) => "#" + id).join("、")}`,
     );
