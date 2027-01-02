@@ -24,7 +24,16 @@ function wrap(text: string, room: number, max = Infinity): string[] {
     let line = "";
     for (const char of paragraph) {
       // Closing punctuation stays with what it closes rather than starting a line.
-      if (line && width(line + char) > room && !CLOSING.includes(char)) {
+      if (line && width(line + char) > room) {
+        if (CLOSING.includes(char)) {
+          const chars = [...line];
+          const last = chars.pop();
+          if (last?.trim() && chars.length && width(last + char) <= room) {
+            lines.push(chars.join("").trimEnd());
+            line = last + char;
+            continue;
+          }
+        }
         // A Latin word goes to the next line whole; the space it breaks at isn't kept.
         const space = line.lastIndexOf(" ");
         const word = line.slice(space + 1);
