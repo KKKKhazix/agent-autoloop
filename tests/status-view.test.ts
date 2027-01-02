@@ -137,6 +137,54 @@ test("what waits for the owner comes first, then what's going on, then what only
   assert.doesNotMatch(text, /\]\(/, "a link shows as its words and its address, not markdown");
 });
 
+test("a markdown link keeps balanced parentheses in its address", () => {
+  const text = render(
+    {
+      ...state,
+      cards: [
+        {
+          ...state.cards[0],
+          text: "看[文档](https://example.com/wiki/Foo_(bar))。",
+        },
+      ],
+    },
+    { color: false, columns: 120 },
+  );
+  assert.match(text, /https:\/\/example\.com\/wiki\/Foo_\(bar\)/);
+  assert.doesNotMatch(text, /\]\(/);
+  assert.match(text, /看文档。/);
+  const nested = render(
+    {
+      ...state,
+      cards: [
+        {
+          ...state.cards[0],
+          text: "看[嵌套](https://example.com/wiki/Foo_(bar_(baz)))。",
+        },
+      ],
+    },
+    { color: false, columns: 120 },
+  );
+  assert.match(nested, /https:\/\/example\.com\/wiki\/Foo_\(bar_\(baz\)\)/);
+  assert.doesNotMatch(nested, /\]\(/);
+  assert.match(nested, /看嵌套。/);
+  const cited = render(
+    {
+      ...state,
+      cards: [
+        {
+          ...state.cards[0],
+          text: "看[见 [1]](https://example.com/cite)。",
+        },
+      ],
+    },
+    { color: false, columns: 120 },
+  );
+  assert.match(cited, /https:\/\/example\.com\/cite/);
+  assert.doesNotMatch(cited, /\]\(/);
+  assert.match(cited, /看见 \[1\]。/);
+});
+
 test("short multi-line recent card text collapses onto one indented line", () => {
   const lines = render(
     {
