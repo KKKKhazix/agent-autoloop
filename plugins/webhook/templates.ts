@@ -2,15 +2,26 @@
 // Sentence punctuation after a bare address belongs to the sentence, not the address: "see https://example.com/a."
 // links to /a and keeps the full stop outside. A closing bracket only leaves when it is unbalanced inside the
 // address, so a URL that really ends in balanced parentheses stays whole.
+const CLOSERS: Record<string, string> = {
+  ")": "(",
+  "]": "[",
+  "}": "{",
+  "）": "（",
+  "》": "《",
+  "】": "【",
+  "」": "「",
+  "』": "『",
+};
+
 function splitTrailing(url: string): [string, string] {
   let end = url.length;
   while (end > 0) {
     const last = url[end - 1];
-    if (".,;:!?'\"！？：；，。、”’」』）》】".includes(last)) {
+    if (".,;:!?'\"！？：；，。、”’".includes(last)) {
       end--;
       continue;
     }
-    const opener = { ")": "(", "]": "[", "}": "{" }[last];
+    const opener = CLOSERS[last];
     if (!opener) break;
     const inside = url.slice(0, end);
     if (inside.split(opener).length >= inside.split(last).length) break;

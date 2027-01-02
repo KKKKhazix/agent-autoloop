@@ -22,6 +22,8 @@ test("wecom: sentence punctuation after a bare address stays outside the link", 
     content("https://en.wikipedia.org/wiki/Foo_(bar) end"),
     "[打开链接](https://en.wikipedia.org/wiki/Foo_(bar)) end",
   );
+  assert.equal(content("https://example.com/wiki/（foo） end"), "[打开链接](https://example.com/wiki/（foo）) end");
+  assert.equal(content("https://example.com/a）"), "[打开链接](https://example.com/a)）");
 });
 
 test("templates reject text beyond vendor limits instead of losing the answer link", () => {
