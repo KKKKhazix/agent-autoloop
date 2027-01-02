@@ -127,6 +127,17 @@ test("a notice and a question with the same key do not replace each other", () =
     ["ask", "notice"],
     "a question does not swallow a notice with the same key in the same receipt",
   );
+
+  clean();
+  ingest("app", note(3), at(0));
+  job = claim("w1", at(0))!;
+  const info = { ...notice, fyi: true };
+  finish(job.run, job.token, { outcome: "done", ask: [{ ...question, key }], notice: [info, info] }, at(0));
+  assert.deepEqual(
+    all<{ kind: string }>("SELECT kind FROM cards ORDER BY id").map((card) => card.kind),
+    ["ask", "notice"],
+    "a same-key question does not suppress the one FYI for this run",
+  );
 });
 
 test("an empty optional key falls back to the card's words instead of merging different questions", () => {
