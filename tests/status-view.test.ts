@@ -121,6 +121,20 @@ test("closing punctuation moves with the character before it instead of overflow
   assert.ok(!lines.some((line) => /^\s*。/.test(line)), text);
 });
 
+test("closing punctuation moves with the whole grapheme before it", () => {
+  const text = render(
+    { ...state, cards: [{ ...state.cards[0], text: "a".repeat(50) + "e\u0301。" }] },
+    { color: false, columns: 60 },
+  );
+  const lines = text.split("\n");
+  for (const line of lines) assert.ok(width(line) <= 60, line);
+  assert.ok(
+    lines.some((line) => line.includes("e\u0301。")),
+    text,
+  );
+  assert.ok(!lines.some((line) => /^\s*[\u0300-\u036f]/.test(line)), text);
+});
+
 test("what waits for the owner comes first, then what's going on, then what only reports", () => {
   const text = render(state, { color: false, columns: 100 });
   const order = [
