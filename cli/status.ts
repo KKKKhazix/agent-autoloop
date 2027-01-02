@@ -17,6 +17,8 @@ export const width = (text: string) =>
 const pad = (text: string, to: number) => text + " ".repeat(Math.max(0, to - width(text)));
 
 const CLOSING = "，。；：！？、）」』”,.;:!?)";
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const graphemes = (text: string) => Array.from(GRAPHEMES.segment(text), ({ segment }) => segment);
 /** Plain text in lines no wider than `room`, at most `max` of them, the last cut with "…". */
 function wrap(text: string, room: number, max = Infinity): string[] {
   const lines: string[] = [];
@@ -24,7 +26,16 @@ function wrap(text: string, room: number, max = Infinity): string[] {
     let line = "";
     for (const char of paragraph) {
       // Closing punctuation stays with what it closes rather than starting a line.
-      if (line && width(line + char) > room && !CLOSING.includes(char)) {
+      if (line && width(line + char) > room) {
+        if (CLOSING.includes(char)) {
+          const clusters = graphemes(line);
+          const last = clusters.pop();
+          if (last?.trim() && clusters.length && width(last + char) <= room) {
+            lines.push(clusters.join("").trimEnd());
+            line = last + char;
+            continue;
+          }
+        }
         // A Latin word goes to the next line whole; the space it breaks at isn't kept.
         const space = line.lastIndexOf(" ");
         const word = line.slice(space + 1);
@@ -39,9 +50,9 @@ function wrap(text: string, room: number, max = Infinity): string[] {
   }
   if (lines.length <= max) return lines;
   const kept = lines.slice(0, max);
-  let last = kept[max - 1];
-  while (last && width(last + "…") > room) last = [...last].slice(0, -1).join("");
-  kept[max - 1] = `${last}…`;
+  let last = graphemes(kept[max - 1]);
+  while (last.length && width(last.join("") + "…") > room) last.pop();
+  kept[max - 1] = `${last.join("")}…`;
   return kept;
 }
 
