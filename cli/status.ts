@@ -45,8 +45,42 @@ function wrap(text: string, room: number, max = Infinity): string[] {
   return kept;
 }
 
-const LINK = /\[([^\]]+)\]\(((?:[^()\s]|\([^()\s]*\))+)\)/g;
-const unlinked = (text: string) => text.replace(LINK, "$1");
+function links(text: string) {
+  const found: { words: string; url: string; start: number; end: number }[] = [];
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== "[") continue;
+    let close = i + 1;
+    while (close < text.length && text[close] !== "]") close++;
+    if (close === i + 1 || text[close + 1] !== "(") continue;
+    let depth = 1;
+    let end = close + 2;
+    while (end < text.length && !/\s/.test(text[end])) {
+      if (text[end] === "(") depth++;
+      else if (text[end] === ")") {
+        depth--;
+        if (depth === 0) break;
+      }
+      end++;
+    }
+    if (depth !== 0 || end >= text.length) continue;
+    const url = text.slice(close + 2, end);
+    if (!url) continue;
+    found.push({ words: text.slice(i + 1, close), url, start: i, end: end + 1 });
+    i = end;
+  }
+  return found;
+}
+const unlinked = (text: string) => {
+  const found = links(text);
+  if (!found.length) return text;
+  let out = "";
+  let cursor = 0;
+  for (const { words, start, end } of found) {
+    out += text.slice(cursor, start) + words;
+    cursor = end;
+  }
+  return out + text.slice(cursor);
+};
 
 const WEEK = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
 
@@ -264,7 +298,7 @@ export function render(state: any, { color, columns }: { color: boolean; columns
     if (card.rule && card.rule !== card.title) say(dim(`${INDENT}来源：${card.rule}`));
     for (const paragraph of (card.text ?? "").split(/\n\s*\n/).filter((one: string) => one.trim())) {
       for (const line of wrap(unlinked(paragraph), room - INDENT.length)) say(INDENT + line);
-      for (const [, words, url] of paragraph.matchAll(LINK)) say(`${INDENT}${underline(words)} ${dim(url)}`);
+      for (const { words, url } of links(paragraph)) say(`${INDENT}${underline(words)} ${dim(url)}`);
     }
     if (card.kind === "ask") {
       card.options.forEach((option: string, index: number) => {
