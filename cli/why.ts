@@ -1,5 +1,6 @@
 // One run's timeline, told from the facts in the log: what set it off, who took it, what it asked and what came of it.
 import type { Fact, Row } from "../kernel/evolve.ts";
+import { visible } from "./terminal.ts";
 
 function time(value: string | number) {
   const date = new Date(value);
@@ -118,5 +119,5 @@ export function formatWhy(id: number, facts: Fact[]) {
       else previous.delete(changed);
     }
   }
-  return lines.join("\n");
+  return visible(lines.join("\n"));
 }

@@ -13,6 +13,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFileSync } from "node:child_process";
 import { colorFor, render, replayCommand, runRows, spaceWarning, width } from "../cli/status.ts";
+import { visibleTree } from "../cli/terminal.ts";
 
 const now = "2026-11-07T02:00:00.000Z"; // 10:00 in Asia/Shanghai
 const run = (id: number, state: string, rule: string, more: object = {}) => ({
@@ -89,6 +90,41 @@ test("colour only on a terminal without NO_COLOR, and none at all when it's off"
   assert.equal(colorFor({ isTTY: true }, { NO_COLOR: "1" }), false);
   assert.doesNotMatch(render(state, { color: false, columns: 100 }), /\x1b/);
   assert.match(render(state, { color: true, columns: 100 }), /\x1b\[/);
+});
+
+test("control sequences in card, run and event text cannot act on the terminal", () => {
+  const esc = "\x1b]8;;https://evil.example\x07CLICK\x1b]8;;\x07";
+  const evil = {
+    ...state,
+    cards: [{ ...state.cards[0], title: `bad ${esc}`, text: `第一行\x1b[2J第二行`, options: ["红\x1b[31m", "绿"] }],
+    recentCards: [{ ...state.recentCards[0], title: `标题\x1b]0;spoof\x07`, answer: `说明\x07` }],
+    runs: [run(3, "claimed", "早报"), run(2, "done", "早报", { summary: `好了${esc}` })],
+    blocked: [{ ...state.blocked[0], summary: `摘要\x1b[2J` }],
+    unrouted: [{ ...state.unrouted[0], summary: `未路由\x1b[31m` }],
+  };
+  const plain = render(evil, { color: false, columns: 100 });
+  assert.ok(!plain.includes("\x1b"));
+  assert.ok(!plain.includes("\x07"));
+  assert.match(plain, /\uFFFD/);
+  assert.match(plain, /bad .*CLICK/);
+  const colored = render(evil, { color: true, columns: 100 });
+  assert.ok(colored.includes("\x1b["));
+  assert.ok(!colored.includes("\x1b[2J"));
+  assert.ok(!colored.includes("\x1b]"));
+  assert.ok(!colored.includes("\x07"));
+});
+
+test("visibleTree sanitizes control sequences in object keys too", () => {
+  const keyed = visibleTree({
+    [`bad\x1b]0;spoof\x07`]: ["value\x07", { [`nested\x1b[2J`]: 1 }],
+  }) as Record<string, any[]>;
+  const keys = Object.keys(keyed);
+  assert.ok(keys.every((key) => !key.includes("\x1b") && !key.includes("\x07")));
+  assert.match(keys[0], /\uFFFD/);
+  const nested = keyed[keys[0]][1] as Record<string, number>;
+  assert.ok(Object.keys(nested).every((key) => !key.includes("\x1b")));
+  assert.match(Object.keys(nested)[0], /\uFFFD/);
+  assert.equal(nested[Object.keys(nested)[0]], 1);
 });
 
 test("Chinese, Japanese and Korean characters take two columns, and columns line up after them", () => {
